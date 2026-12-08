@@ -1,0 +1,48 @@
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+
+scrape_configs:
+  # CPU / RAM / disk / network of every container: API, PostgreSQL, k6 and the monitoring stack itself.
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "container_(cpu_usage_seconds_total|memory_working_set_bytes|memory_rss|fs_reads_bytes_total|fs_writes_bytes_total|blkio_device_usage_total|network_receive_bytes_total|network_transmit_bytes_total)"
+        action: keep
+
+  # LR6 self-metrics of the API (CPU spent on logging/tracing, spans, log volume).
+  # API containers of every run are discovered through the Docker API (label lab6.scrape=true);
+  # testid / variant come from container labels.
+  - job_name: studymate-api
+    scrape_interval: 5s
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+        # The API container is attached to its run network AND lab6_monitoring;
+        # emit a target per network (the relabel rule below keeps lab6_monitoring).
+        match_first_network: false
+        filters:
+          - name: label
+            values: ["lab6.scrape=true"]
+    relabel_configs:
+      - source_labels: [__meta_docker_network_name]
+        regex: lab6_monitoring
+        action: keep
+      - source_labels: [__meta_docker_port_private]
+        regex: "8000"
+        action: keep
+      - source_labels: [__meta_docker_container_label_lab4_testid]
+        target_label: testid
+      - source_labels: [__meta_docker_container_label_lab6_variant]
+        target_label: variant
+
+  # Tracing backend: spans accepted/refused, its own pipeline metrics.
+  - job_name: jaeger
+    static_configs:
+      - targets: ["jaeger:8888"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

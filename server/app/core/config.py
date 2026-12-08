@@ -24,6 +24,18 @@ class Settings(BaseSettings):
     log_backup_count: int = 5
     run_migrations_on_startup: bool = True
 
+    # --- LR6: logging profile, tracing, telemetry self-metrics ----------------------
+    # default  — LOG_LEVEL (INFO), one line per request start/finish and business events;
+    # extended — DEBUG + request/response headers and sizes + every SQL statement with timing.
+    log_profile: str = "default"
+    tracing_enabled: bool = False
+    otel_exporter_otlp_endpoint: str = "http://jaeger:4318"
+    otel_service_name: str = "studymate-api"
+    otel_environment: str = "lab"
+    otel_sample_ratio: float = 1.0
+    otel_bsp_max_queue_size: int = 4096
+    metrics_enabled: bool = True
+
     # --- LR5: authentication policy -------------------------------------------------
     # Secure by default. Legacy stands (LR2 E2E, LR4 load test, mobile client) opt out
     # explicitly through environment variables.
@@ -104,6 +116,21 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must be set to a strong unique secret")
         if len(value) < 32:
             raise ValueError("JWT_SECRET must be at least 32 characters long")
+        return value
+
+    @field_validator("log_profile")
+    @classmethod
+    def validate_log_profile(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"default", "extended"}:
+            raise ValueError("LOG_PROFILE must be 'default' or 'extended'")
+        return normalized
+
+    @field_validator("otel_sample_ratio")
+    @classmethod
+    def validate_sample_ratio(cls, value: float) -> float:
+        if not 0.0 <= value <= 1.0:
+            raise ValueError("OTEL_SAMPLE_RATIO must be within [0, 1]")
         return value
 
     @field_validator("admin_api_token")

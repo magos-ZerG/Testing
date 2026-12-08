@@ -45,7 +45,8 @@ export LAB5_DATABASE_URL
 
 # ------------------------------------------------------------------ reports
 mkdir -p "$REPORTS/junit" "$REPORTS/allure-results" "$REPORTS/history"
-find "$REPORTS/junit" "$REPORTS/allure-results" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+mkdir -p "$REPORTS/traces"
+find "$REPORTS/junit" "$REPORTS/allure-results" "$REPORTS/traces" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 rm -f "$REPORTS/api.log" "$REPORTS/behave.log"
 
 leak_check() {
@@ -59,7 +60,7 @@ leak_check() {
   done
   # Any issued JWT (access token) in test output is a leak, even if its value is unknown here.
   if grep -rqE 'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.' \
-       "$REPORTS/behave.log" "$REPORTS/api.log" "$REPORTS/junit" "$REPORTS/allure-results" 2>/dev/null; then
+       "$REPORTS/behave.log" "$REPORTS/api.log" "$REPORTS/junit" "$REPORTS/allure-results" "$REPORTS/traces" 2>/dev/null; then
     echo "ERROR: JWT access token found in $REPORTS" >&2
     leaked=1
   fi
@@ -88,6 +89,7 @@ finalize() {
   repair_ownership "$REPORTS"  # under sudo, tee/compose logs above create root-owned files
   if [[ "$status" == 0 ]]; then
     printf '\nLR5 BDD E2E PASSED. Reports: %s\n' "$REPORTS"
+    printf 'Traces (LR6): %s/traces/index.md\n' "$REPORTS"
   else
     printf '\nLR5 BDD E2E FAILED (exit %s). Reports: %s\n' "$status" "$REPORTS" >&2
   fi
@@ -98,7 +100,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # ------------------------------------------------------------------ run
-echo '=== Starting disposable stand: PostgreSQL + Mailpit + FastAPI (+ short-OTP instance) ==='
+echo '=== Starting disposable stand: PostgreSQL + Mailpit + Jaeger + FastAPI (+ short-OTP instance) ==='
 compose up --build -d --wait postgres mailpit api api-short-otp
 
 echo '=== behave: authentication features ==='

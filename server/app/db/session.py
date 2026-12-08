@@ -12,6 +12,27 @@ engine = create_engine(
     future=True,
     pool_pre_ping=True,
 )
+
+if settings.log_profile == "extended":
+    import time
+
+    from sqlalchemy import event
+
+    _sql_logger = logging.getLogger("app.db.sql")
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _sql_started(conn, cursor, statement, parameters, context, executemany):
+        conn.info.setdefault("lab6_sql_started", []).append(time.perf_counter())
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def _sql_finished(conn, cursor, statement, parameters, context, executemany):
+        duration_ms = (time.perf_counter() - conn.info["lab6_sql_started"].pop()) * 1000
+        # Statement text only (placeholders), never bound parameters.
+        _sql_logger.debug(
+            "SQL | duration_ms=%.2f | rows=%s | statement=%s",
+            duration_ms, cursor.rowcount, " ".join(statement.split())[:500],
+        )
+
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
 Base = declarative_base()
 

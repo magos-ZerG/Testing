@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
+from app.core.overhead import measure_handler
+from app.core.telemetry import current_trace_ids
 
 _REQUEST_LOG_FORMAT = (
     '%(asctime)s | %(levelname)s | %(name)s '
@@ -13,7 +15,7 @@ _REQUEST_LOG_FORMAT = (
     '| client=%(client)s | user_agent=%(user_agent)s '
     '| user_id=%(user_id)s | user_email=%(user_email)s '
     '| auth_sub=%(auth_sub)s | token_type=%(token_type)s '
-    '| context=%(context)s | %(message)s'
+    '| trace_id=%(trace_id)s | context=%(context)s | %(message)s'
 )
 _LOGGING_CONFIGURED = False
 
@@ -46,6 +48,7 @@ class RequestContextFilter(logging.Filter):
         record.token_type = _token_type_ctx.get()
         extra_context = _extra_context_ctx.get()
         record.context = _format_extra_context(extra_context)
+        record.trace_id = current_trace_ids()[0]
         return True
 
 
@@ -89,6 +92,8 @@ def configure_logging() -> None:
         return
 
     log_level = getattr(logging, settings.log_level.upper(), logging.INFO)
+    if settings.log_profile == 'extended':
+        log_level = logging.DEBUG
     log_path = Path(settings.log_file_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -110,8 +115,14 @@ def configure_logging() -> None:
     root_logger.handlers.clear()
     root_logger.filters.clear()
     root_logger.setLevel(log_level)
-    root_logger.addHandler(file_handler)
-    root_logger.addHandler(stream_handler)
+    root_logger.addHandler(measure_handler(file_handler, 'file') if settings.metrics_enabled else file_handler)
+    root_logger.addHandler(measure_handler(stream_handler, 'console') if settings.metrics_enabled else stream_handler)
+
+    # Third-party loggers stay quiet even in the extended profile: SQLAlchemy's own engine
+    # logger would print bound parameters (password hashes, token hashes), urllib3 would log
+    # every OTLP export request. Extended SQL logging is done by app.db.session without params.
+    for noisy in ('sqlalchemy', 'urllib3', 'opentelemetry', 'passlib', 'asyncio', 'multipart', 'python_multipart'):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     for logger_name in ('uvicorn', 'uvicorn.access', 'uvicorn.error', 'fastapi'):
         target_logger = logging.getLogger(logger_name)

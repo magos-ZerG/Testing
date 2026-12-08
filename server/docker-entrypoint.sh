@@ -22,5 +22,9 @@ else:
     raise SystemExit(f"Database did not become ready in time: {last_error}")
 PY
 
+# LR6: shared directory for prometheus_client multiprocess metrics (all uvicorn workers).
+export PROMETHEUS_MULTIPROC_DIR="${PROMETHEUS_MULTIPROC_DIR:-/tmp/prometheus-multiproc}"
+rm -rf "$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$PROMETHEUS_MULTIPROC_DIR"
+
 # UVICORN_WORKERS is used by the LR4 load-test stand (default: single worker as before).
 exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers "${UVICORN_WORKERS:-1}"

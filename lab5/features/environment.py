@@ -17,6 +17,7 @@ from support.api import AdminApi, StudyMateApi  # noqa: E402
 from support.mailbox import Mailbox  # noqa: E402
 from support.model import Redactor, TechnicalUser  # noqa: E402
 from support.secrets_provider import get_secret  # noqa: E402
+from support.traces import export_all, new_traceparent  # noqa: E402
 
 
 def before_all(context):
@@ -31,9 +32,19 @@ def before_all(context):
     context.admin = AdminApi(api_url, admin_token)
     context.mail = Mailbox(mail_url)
     context.created_users = []
+    context.trace_records = []
+    context.jaeger_url = os.environ.get("LAB5_JAEGER_URL", "")
+
+
+def apply_traceparent(context) -> None:
+    """All requests of the scenario (public and admin API) join the scenario's trace."""
+    for client in (context.api, context.admin):
+        client.http.headers["traceparent"] = context.traceparent
 
 
 def before_scenario(context, scenario):
+    context.trace_id, context.traceparent = new_traceparent()
+    apply_traceparent(context)
     context.tech = None
     context.response = None
     context.responses = []
@@ -49,6 +60,10 @@ def before_scenario(context, scenario):
 
 
 def after_scenario(context, scenario):
+    context.trace_records.append({
+        "feature": scenario.feature.name, "scenario": scenario.name,
+        "status": scenario.status.name, "trace_id": context.trace_id,
+    })
     users = [getattr(context, "tech", None), *getattr(context, "extra_users", [])]
     for tech in users:
         if tech is not None and tech.id is not None:
@@ -66,6 +81,9 @@ def utilise(context, tech: TechnicalUser) -> None:
 
 
 def after_all(context):
+    if context.jaeger_url and context.trace_records:
+        export_all(context.jaeger_url, context.trace_records, Path("/reports/traces"),
+                   os.environ.get("LAB5_JAEGER_UI_URL", "http://127.0.0.1:16686"))
     leftovers = getattr(context, "created_users", [])
     for user_id in list(leftovers):
         context.admin.delete(user_id)

@@ -95,6 +95,8 @@ e2e-android:
 
 # ---------------------------------------------------------------- LR5
 # BDD (behave) E2E: 2FA by e-mail, attempt limit, lockout recovery, planned password change.
+# LR6: the stand runs with OpenTelemetry tracing -> Jaeger; one trace per scenario is exported
+# to lab5/reports/traces/ (index.md + OTLP JSON per scenario) and published as an artifact.
 # Secrets are NOT stored in the repository. Configure them once in
 # Settings -> CI/CD -> Variables as "Masked and hidden" + "Protected":
 #   LAB5_ADMIN_API_TOKEN, LAB5_JWT_SECRET, LAB5_DB_PASSWORD   (>= 32 random characters)
@@ -126,6 +128,7 @@ lab5-bdd-auth:
   artifacts:
     when: always
     expire_in: 30 days
+    expose_as: "LR5-6 reports and traces"
     paths:
       - lab5/reports/
     reports:

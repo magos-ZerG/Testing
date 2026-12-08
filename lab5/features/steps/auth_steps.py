@@ -164,6 +164,7 @@ def step_service_up(context):
 def step_short_otp_service_up(context):
     url = os.environ.get("LAB5_API_SHORT_OTP_URL", "http://api-short-otp:8000")
     context.api = StudyMateApi(url, context.run_id)  # scenario-level: restored after the scenario
+    context.api.http.headers["traceparent"] = context.traceparent  # same scenario trace
     step_service_up(context)
 
 

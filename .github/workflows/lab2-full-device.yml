@@ -278,10 +278,11 @@ jobs:
           retention-days: 30
   bdd-auth:
     # LR5: BDD (behave) E2E of authentication - 2FA by e-mail, attempt limit, lockout recovery,
-    # planned password change, trusted devices. Disposable PostgreSQL + Mailpit + API stand.
+    # planned password change, trusted devices. Disposable PostgreSQL + Mailpit + Jaeger + API stand;
+    # LR6: every scenario is one trace, exported to lab5/reports/traces/ (index.md + OTLP JSON) in the artifact.
     # Secrets: Settings -> Secrets and variables -> Actions (LAB5_ADMIN_API_TOKEN, LAB5_JWT_SECRET,
     # LAB5_DB_PASSWORD). GitHub masks them; if absent, run-lab5.sh generates one-run values.
-    name: "BDD E2E authentication / behave + Mailpit (LR5)"
+    name: "BDD E2E authentication + traces / behave + Mailpit + Jaeger (LR5, LR6)"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [integration]
@@ -318,6 +319,29 @@ jobs:
           path: lab5/reports/junit/*.xml
           reporter: java-junit
 
+      # LR6, requirement 1: tracing data of the CI test run is visible on the run page and downloadable.
+      - name: Show BDD traces in the job summary
+        if: ${{ always() }}
+        run: |
+          if [[ -s lab5/reports/traces/index.md ]]; then
+            {
+              cat lab5/reports/traces/index.md
+              echo ''
+              echo 'Full OTLP JSON of every trace: artifact **lab6-traces-${{ github.run_id }}-${{ github.run_attempt }}**.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No traces were exported (see the job log).' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload BDD traces (LR6)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab6-traces-${{ github.run_id }}-${{ github.run_attempt }}
+          path: lab5/reports/traces/
+          if-no-files-found: warn
+          retention-days: 30
+
       # Same layout as lab2/reports: the Pages job merges these Allure results into the combined report.
       # run-lab5.sh has already verified that no secret value is in these files (and wipes them if one is).
       - name: Upload bdd-auth test results
@@ -331,6 +355,7 @@ jobs:
             lab5/reports/ci-stage-results/
             lab5/reports/behave.log
             lab5/reports/api.log
+            lab5/reports/traces/
           if-no-files-found: warn
           retention-days: 30
   prepare-pages:

@@ -12,3 +12,11 @@ alembic==1.16.5
 psycopg[binary]==3.2.10
 
 pymongo==4.15.0
+
+# LR6: tracing (OpenTelemetry -> OTLP/HTTP -> Jaeger) and self-metrics of the telemetry overhead
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3
+opentelemetry-exporter-otlp-proto-http==1.45.3
+opentelemetry-instrumentation-fastapi==0.66b3
+opentelemetry-instrumentation-sqlalchemy==0.66b3
+prometheus-client==0.26.0

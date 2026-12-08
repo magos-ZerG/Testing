@@ -8,6 +8,7 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export COMPOSE_PROJECT_NAME=studymate_lab5_demo
 export LAB5_API_PORT="${LAB5_API_PORT:-8000}" LAB5_MAIL_UI_PORT="${LAB5_MAIL_UI_PORT:-8025}"
+export LAB5_JAEGER_PORT="${LAB5_JAEGER_PORT:-16687}"   # 16686 is taken by the LR6 monitoring stack
 compose() { docker compose -f "$ROOT/lab5/docker-compose.e2e.yml" "$@"; }
 
 # Secrets are generated for this stand only and live in this process (never printed or saved).
@@ -25,6 +26,7 @@ case "${1:-}" in
 LR5 demo stand is running (2FA on, lock after 5 failures, password max age 90 days):
   Swagger UI (API):  http://127.0.0.1:${LAB5_API_PORT}/docs
   Mailbox (codes):   http://127.0.0.1:${LAB5_MAIL_UI_PORT}
+  Traces (Jaeger):   http://127.0.0.1:${LAB5_JAEGER_PORT}
 Stop and wipe all data:  make lab5-demo-down
 INFO
     ;;

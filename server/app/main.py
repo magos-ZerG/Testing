@@ -11,11 +11,15 @@ from .api.routes.attachments import router as attachments_router
 from .api.routes.auth import router as auth_router
 from .api.routes.sync import router as sync_router
 from .core.config import settings
+from .core.telemetry import setup_tracing
 from .core.logging import bind_request_context, configure_logging, reset_request_context
 from .db.migrations import run_migrations
 
 configure_logging()
 logger = logging.getLogger(__name__)
+_EXTENDED_LOGS = settings.log_profile == 'extended'
+_SENSITIVE_HEADERS = {'authorization', 'cookie', 'x-admin-token'}
+_QUIET_PATHS = {'/metrics', '/health'}  # scrapes/healthchecks are not part of the measured workload
 
 
 @asynccontextmanager
@@ -31,7 +35,7 @@ async def lifespan(curr_app: FastAPI):
 
 app = FastAPI(
     title='StudyMate Server API',
-    version='1.2.0',
+    version='1.3.0',
     description='Server API for StudyMate',
     lifespan=lifespan,
 )
@@ -46,8 +50,16 @@ def _log_response(logger_: logging.Logger, status_code: int, message: str, *args
         logger_.info(message, *args)
 
 
+def _headers_for_log(headers) -> str:
+    return ', '.join(
+        f"{name}={'***' if name.lower() in _SENSITIVE_HEADERS else value}" for name, value in headers.items()
+    )
+
+
 @app.middleware('http')
 async def log_requests(request: Request, call_next):
+    if request.url.path in _QUIET_PATHS:
+        return await call_next(request)
     request_id = request.headers.get('X-Request-ID') or uuid.uuid4().hex[:12]
     start = time.perf_counter()
     client = request.client
@@ -63,6 +75,11 @@ async def log_requests(request: Request, call_next):
     )
 
     logger.info('Request started')
+    if _EXTENDED_LOGS:
+        logger.debug(
+            'Request details | query=%s | content_length=%s | headers=%s',
+            request.url.query or '-', request.headers.get('content-length', '-'), _headers_for_log(request.headers),
+        )
 
     try:
         try:
@@ -88,6 +105,11 @@ async def log_requests(request: Request, call_next):
             duration_ms,
         )
 
+        if _EXTENDED_LOGS:
+            logger.debug(
+                'Response details | content_length=%s | content_type=%s',
+                response.headers.get('content-length', '-'), response.headers.get('content-type', '-'),
+            )
         response.headers['X-Request-ID'] = request_id
         return response
 
@@ -99,6 +121,27 @@ app.include_router(auth_router)
 app.include_router(sync_router)
 app.include_router(attachments_router)
 app.include_router(admin_router)
+
+
+setup_tracing(app)
+
+
+@app.get('/metrics', include_in_schema=False)
+def metrics():
+    """Prometheus self-metrics (LR6): CPU spent on logging/tracing, log volume, spans."""
+    import os
+
+    from fastapi.responses import Response
+    from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, CollectorRegistry, generate_latest
+
+    if os.environ.get('PROMETHEUS_MULTIPROC_DIR'):
+        from prometheus_client import multiprocess
+
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)
+    else:
+        registry = REGISTRY
+    return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get('/health')

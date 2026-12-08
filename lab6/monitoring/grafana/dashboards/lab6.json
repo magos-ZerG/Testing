@@ -1,0 +1,914 @@
+{
+ "uid": "lab6-telemetry",
+ "title": "ЛР 6 — трассировка, логирование и ресурсы",
+ "editable": false,
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "refresh": "5s",
+ "schemaVersion": 41,
+ "tags": [
+  "lab6"
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "testid",
+    "label": "Прогоны",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "lab4-prometheus"
+    },
+    "query": {
+     "query": "label_values(k6_vus{testid=~\"lab6-.*\"}, testid)",
+     "refId": "testid"
+    },
+    "definition": "label_values(k6_vus{testid=~\"lab6-.*\"}, testid)",
+    "multi": true,
+    "includeAll": true,
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    },
+    "refresh": 2,
+    "sort": 2
+   }
+  ]
+ },
+ "panels": [
+  {
+   "type": "row",
+   "id": 1,
+   "title": "API: ресурсы и качество обслуживания по вариантам (testid = lab6-<сценарий>-<вариант>-<время>)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "id": 2,
+   "title": "CPU API, % ядра",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 1
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (container_label_lab4_testid)(rate(container_cpu_usage_seconds_total{container_label_lab4_component=\"api\",container_label_lab4_testid=~\"$testid\"}[10s])) * 100",
+     "legendFormat": "{{container_label_lab4_testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 3,
+   "title": "RAM API (working set)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 1
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (container_label_lab4_testid)(container_memory_working_set_bytes{container_label_lab4_component=\"api\",container_label_lab4_testid=~\"$testid\"})",
+     "legendFormat": "{{container_label_lab4_testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 4,
+   "title": "CPU API на запрос, мс",
+   "description": "Нормировка на число запросов: варианты сравнимы даже при разной пропускной способности",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 9
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "1000 * sum by (testid)(label_replace(rate(container_cpu_usage_seconds_total{container_label_lab4_component=\"api\",container_label_lab4_testid=~\"$testid\"}[30s]), \"testid\", \"$1\", \"container_label_lab4_testid\", \"(.*)\")) / sum by (testid)(rate(k6_http_reqs_total{testid=~\"$testid\"}[30s]))",
+     "legendFormat": "{{testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 5,
+   "title": "RPS (k6)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 9
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (testid)(rate(k6_http_reqs_total{testid=~\"$testid\",phase!=\"setup\"}[10s]))",
+     "legendFormat": "{{testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 6,
+   "title": "Задержка p95 (лог. шкала)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 17
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (testid)(rate(k6_http_req_duration_seconds{testid=~\"$testid\",phase!=\"setup\"}[30s])))",
+     "legendFormat": "{{testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true,
+      "scaleDistribution": {
+       "type": "log",
+       "log": 10
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 7,
+   "title": "Запись на диск API (логи)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 17
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (container_label_lab4_testid)(rate(container_fs_writes_bytes_total{container_label_lab4_component=\"api\",container_label_lab4_testid=~\"$testid\"}[30s]))",
+     "legendFormat": "{{container_label_lab4_testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "Bps",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "row",
+   "id": 8,
+   "title": "Телеметрия внутри API: прямой учёт CPU (time.thread_time в обработчиках логов и в конвейере спанов)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 25
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "id": 9,
+   "title": "CPU трассировки по этапам, % ядра",
+   "description": "create — создание спана, end — обработка завершения, export — сериализация и отправка OTLP",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 26
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (testid, stage)(rate(studymate_tracing_cpu_seconds_total{testid=~\"$testid\"}[30s])) * 100",
+     "legendFormat": "{{stage}} · {{testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 10,
+   "title": "CPU логирования по обработчикам, % ядра",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 26
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (testid, handler)(rate(studymate_logging_cpu_seconds_total{testid=~\"$testid\"}[30s])) * 100",
+     "legendFormat": "{{handler}} · {{testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 11,
+   "title": "Спанов в секунду (экспортировано)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 34
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (testid)(rate(studymate_tracing_spans_total{testid=~\"$testid\",event=\"exported\"}[30s]))",
+     "legendFormat": "{{testid}}",
+     "range": true,
+     "editorMode": "code"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "B",
+     "expr": "sum(rate(studymate_tracing_export_failures_total{testid=~\"$testid\"}[30s]))",
+     "legendFormat": "ошибки экспорта",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 12,
+   "title": "Объём логов (файл), байт/с",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 34
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (testid)(rate(studymate_log_bytes_total{testid=~\"$testid\",handler=\"file\"}[30s]))",
+     "legendFormat": "{{testid}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "Bps",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "row",
+   "id": 13,
+   "title": "Средства мониторинга: сколько ресурсов они потребляют",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 42
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "id": 14,
+   "title": "CPU мониторинга, % ядра",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 43
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (container_label_com_docker_compose_service)(rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_project=\"lab6_monitoring\"}[10s])) * 100",
+     "legendFormat": "{{container_label_com_docker_compose_service}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 15,
+   "title": "RAM мониторинга",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 43
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (container_label_com_docker_compose_service)(container_memory_working_set_bytes{container_label_com_docker_compose_project=\"lab6_monitoring\"})",
+     "legendFormat": "{{container_label_com_docker_compose_service}}",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 16,
+   "title": "Jaeger: принято спанов/с",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 51
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum(rate(otelcol_receiver_accepted_spans[30s]))",
+     "legendFormat": "принято",
+     "range": true,
+     "editorMode": "code"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "B",
+     "expr": "sum(rate(otelcol_receiver_refused_spans[30s]))",
+     "legendFormat": "отклонено",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "id": 17,
+   "title": "Prometheus: сэмплов/с и активных рядов",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "lab4-prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 51
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "A",
+     "expr": "rate(prometheus_tsdb_head_samples_appended_total[30s])",
+     "legendFormat": "сэмплов/с",
+     "range": true,
+     "editorMode": "code"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "lab4-prometheus"
+     },
+     "refId": "B",
+     "expr": "prometheus_tsdb_head_series",
+     "legendFormat": "активных рядов",
+     "range": true,
+     "editorMode": "code"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "row",
+   "id": 18,
+   "title": "Трассы (Jaeger)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 59
+   },
+   "panels": []
+  },
+  {
+   "type": "table",
+   "id": 19,
+   "title": "Последние трассы studymate-api (клик по Trace ID — открыть трассу)",
+   "datasource": {
+    "type": "jaeger",
+    "uid": "lab6-jaeger"
+   },
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 60
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "jaeger",
+      "uid": "lab6-jaeger"
+     },
+     "refId": "A",
+     "queryType": "search",
+     "service": "studymate-api",
+     "limit": 50
+    }
+   ]
+  }
+ ]
+}

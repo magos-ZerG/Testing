@@ -46,8 +46,18 @@ services:
       timeout: 3s
       retries: 30
 
+  # LR6: tracing backend of the test stand. Every BDD scenario is one trace;
+  # traces are exported to lab5/reports/traces/ (CI artifact) after the run.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    volumes:
+      - ../lab6/monitoring/jaeger/config.yaml:/etc/jaeger/config.yaml:ro,z
+    ports:
+      - "127.0.0.1:${LAB5_JAEGER_PORT:-0}:16686"
+
   api:
-    image: studymate-lab5-api:latest
+    image: studymate-lab6-api:latest
     build:
       context: ../server
     environment: &api-env
@@ -65,6 +75,10 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       MAIL_FROM: "StudyMate <no-reply@studymate.local>"
+      TRACING_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_ENVIRONMENT: lab5-bdd
+      LOG_PROFILE: ${LAB5_LOG_PROFILE:-default}
     # database_url, jwt_secret, admin_api_token are read by pydantic-settings from /run/secrets.
     secrets: [database_url, jwt_secret, admin_api_token]
     tmpfs:
@@ -76,6 +90,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      jaeger:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
       interval: 2s
@@ -86,7 +102,7 @@ services:
   # Second instance of the same image on the same DB/mail with a short code lifetime:
   # code expiry is checked in real time (otp_expiry.feature) without slowing other scenarios.
   api-short-otp:
-    image: studymate-lab5-api:latest
+    image: studymate-lab6-api:latest
     environment:
       <<: *api-env
       RUN_MIGRATIONS_ON_STARTUP: "false"  # schema is migrated by `api`; avoids a migration race
@@ -112,6 +128,7 @@ services:
     environment:
       LAB5_API_URL: http://api:8000
       LAB5_API_SHORT_OTP_URL: http://api-short-otp:8000
+      LAB5_JAEGER_URL: http://jaeger:16686
       LAB5_MAIL_API_URL: http://mailpit:8025
       CI_JOB_ID: ${CI_JOB_ID:-}
     secrets: [admin_api_token]

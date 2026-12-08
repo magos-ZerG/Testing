@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: lab6
+    folder: ЛР 6
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards

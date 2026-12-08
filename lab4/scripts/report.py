@@ -103,6 +103,7 @@ def main() -> int:
     ap.add_argument("--start")
     ap.add_argument("--end")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--scenario", help="ramp|stress|soak; default: first part of testid (LR4 naming)")
     a = ap.parse_args()
 
     prom = Prom(a.prometheus)
@@ -205,7 +206,7 @@ def main() -> int:
 
     report = {
         "testid": a.testid,
-        "scenario": a.testid.split("-")[0],
+        "scenario": a.scenario or a.testid.split("-")[0],
         "start": datetime.fromtimestamp(start, timezone.utc).isoformat(),
         "end": datetime.fromtimestamp(end, timezone.utc).isoformat(),
         "duration_s": round(duration),

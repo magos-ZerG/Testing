@@ -1,0 +1,151 @@
+# LR6 — system under test, same as LR4 (PostgreSQL + migrations + API x2 workers + k6),
+# plus the switches compared in LR6:
+#   LAB6_TRACING=true|false     -> TRACING_ENABLED (OpenTelemetry -> Jaeger)
+#   LAB6_LOGGING=default|extended -> LOG_PROFILE
+# A fresh compose project (lab6_<testid>) per run: new containers from one image, empty DB.
+# Cores: API 0-1 | PostgreSQL 2-3 | k6 4-7 | monitoring 8-11.
+
+x-sut-env: &db-env
+  DATABASE_BACKEND: postgresql
+  DATABASE_URL: postgresql+psycopg://lab6:${LAB6_DB_PASSWORD:?LAB6_DB_PASSWORD is required}@postgres:5432/studymate_lab6
+  JWT_SECRET: ${LAB6_JWT_SECRET:?LAB6_JWT_SECRET is required}
+  FILE_STORAGE_DIR: /tmp/lab6-files
+  # Log file on a real disk volume: extended logging shows up as disk writes too.
+  LOG_FILE_PATH: /var/log/studymate/api.log
+  # LR4 load profile uses single-step login and deliberate wrong passwords (see LR5).
+  AUTH_TWO_FACTOR_ENABLED: "false"
+  AUTH_MAX_FAILED_LOGIN_ATTEMPTS: "0"
+  AUTH_PASSWORD_MAX_AGE_DAYS: "0"
+
+x-labels: &labels
+  lab4.testid: ${LAB4_TESTID:?LAB4_TESTID is required}
+  lab6.variant: ${LAB6_VARIANT:-base}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: studymate_lab6
+      POSTGRES_USER: lab6
+      POSTGRES_PASSWORD: ${LAB6_DB_PASSWORD}
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    labels:
+      <<: *labels
+      lab4.component: postgres
+    cpuset: "${LAB4_CPUSET_DB:-2-3}"
+    mem_limit: ${LAB4_DB_MEM:-1g}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab6 -d studymate_lab6"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: studymate-lab6-api:latest
+    build:
+      context: ../server
+    entrypoint: ["python", "-c", "from app.db.migrations import run_migrations; run_migrations(); print('migrations ok')"]
+    environment:
+      <<: *db-env
+      METRICS_ENABLED: "false"
+      LOG_FILE_PATH: /tmp/migrate.log
+    labels:
+      <<: *labels
+      lab4.component: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: studymate-lab6-api:latest
+    environment:
+      <<: *db-env
+      RUN_MIGRATIONS_ON_STARTUP: "false"
+      UVICORN_WORKERS: ${LAB4_API_WORKERS:-2}
+      LOG_LEVEL: INFO
+      LOG_PROFILE: ${LAB6_LOGGING:-default}
+      TRACING_ENABLED: ${LAB6_TRACING:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: studymate-api
+      OTEL_ENVIRONMENT: ${LAB4_TESTID}
+      OTEL_SAMPLE_RATIO: ${LAB6_SAMPLE_RATIO:-1.0}
+    tmpfs:
+      - /tmp:rw,size=512m
+    volumes:
+      - apilogs:/var/log/studymate
+    labels:
+      <<: *labels
+      lab4.component: api
+      lab6.scrape: "true"
+    cpuset: "${LAB4_CPUSET_API:-0-1}"
+    mem_limit: ${LAB4_API_MEM:-1g}
+    networks: [default, monitoring]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 3s
+
+  k6:
+    image: grafana/k6:1.3.0
+    profiles: [k6]
+    user: "${LAB4_UID:-1000}:${LAB4_GID:-1000}"
+    working_dir: /lab4
+    volumes:
+      - ../lab4/k6:/lab4/k6:ro,z
+      - ./reports:/lab4/reports:z
+    labels:
+      <<: *labels
+      lab4.component: k6
+    environment:
+      BASE_URL: http://api:8000
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM: "true"
+      K6_PROMETHEUS_RW_PUSH_INTERVAL: 2s
+      K6_PROMETHEUS_RW_STALE_MARKERS: "true"
+      K6_SYSTEM_TAGS: status,method,name,scenario,expected_response,check
+      K6_NO_USAGE_REPORT: "true"
+      LAB4_TESTID: ${LAB4_TESTID}
+      SCENARIO: ${SCENARIO:-soak}
+      ERROR_RATE: ${ERROR_RATE:-0}
+      VUS: ${VUS:-}
+      LEVELS: ${LEVELS:-}
+      STEP: ${STEP:-}
+      DURATION: ${DURATION:-}
+      BASE_VUS: ${BASE_VUS:-}
+      PEAK_VUS: ${PEAK_VUS:-}
+      BASELINE_DURATION: ${BASELINE_DURATION:-}
+      PEAK_DURATION: ${PEAK_DURATION:-}
+      RECOVERY_DURATION: ${RECOVERY_DURATION:-}
+      THINK_SCALE: ${THINK_SCALE:-1}
+    command:
+      - run
+      - --quiet
+      - -o
+      - experimental-prometheus-rw
+      - --tag
+      - testid=${LAB4_TESTID}
+      - --tag
+      - variant=${LAB6_VARIANT:-base}
+      - --summary-trend-stats=avg,min,med,max,p(50),p(75),p(90),p(95),p(99)
+      - k6/studymate.js
+    cpuset: "${LAB4_CPUSET_K6:-4-7}"
+    networks: [default, monitoring]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata: {}
+  apilogs: {}
+
+networks:
+  monitoring:
+    name: lab6_monitoring
+    external: true
