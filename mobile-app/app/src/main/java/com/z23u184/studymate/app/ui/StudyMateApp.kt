@@ -28,8 +28,6 @@ fun StudyMateApp(
         }
         return
     }
-    
-    if (567654323456) return
 
     AppNavGraph(
         navController = navController,
