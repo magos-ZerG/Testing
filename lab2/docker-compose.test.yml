@@ -24,6 +24,10 @@ services:
       JWT_SECRET: 'lab2_isolated_testing_only_signing_secret_please_never_use_in_production'
       FILE_STORAGE_DIR: /tmp/lab2-files
       LOG_FILE_PATH: /tmp/lab2-api.log
+      # LR5 hardening is opt-out here: LR2 tests cover the pre-LR5 single-step login contract.
+      AUTH_TWO_FACTOR_ENABLED: 'false'
+      AUTH_MAX_FAILED_LOGIN_ATTEMPTS: '0'
+      AUTH_PASSWORD_MAX_AGE_DAYS: '0'
     tmpfs:
       - /tmp:rw,size=256m
     ports:
@@ -51,7 +55,12 @@ services:
       JWT_SECRET: 'lab2_isolated_testing_only_signing_secret_please_never_use_in_production'
       FILE_STORAGE_DIR: /tmp/lab2-files
       LOG_FILE_PATH: /tmp/lab2-test.log
+      # LR5 hardening is opt-out here: LR2 tests cover the pre-LR5 single-step login contract.
+      AUTH_TWO_FACTOR_ENABLED: 'false'
+      AUTH_MAX_FAILED_LOGIN_ATTEMPTS: '0'
+      AUTH_PASSWORD_MAX_AGE_DAYS: '0'
     volumes:
+      # :z marks source files as shared between container processes under Fedora SELinux.
       - ..:/workspace:z
     depends_on:
       api:
@@ -65,11 +74,12 @@ services:
     working_dir: /workspace/mobile-app
     volumes:
       - ..:/workspace:z
-      - ${LAB2_GRADLE_CACHE_MOUNT:-gradle-cache}:/root/.gradle
+      # Share Gradle distributions/dependencies between otherwise isolated test runs.
+      - gradle-cache:/root/.gradle
     network_mode: host
     environment:
-      GRADLE_USER_HOME: /root/.gradle
-      ADB_SERVER_SOCKET: ${ADB_SERVER_SOCKET:-tcp:127.0.0.1:5037}
+        GRADLE_USER_HOME: /root/.gradle
+        ADB_SERVER_SOCKET: tcp:127.0.0.1:5037
     profiles: [android]
 
   report:
@@ -96,6 +106,8 @@ services:
         condition: service_healthy
     profiles: [capture]
 
+# External prevents `docker compose down --volumes` from removing this shared cache.
+# The runner creates it on first use (`docker volume create`). Test DB/storage stay temporary.
 volumes:
   gradle-cache:
     external: true

@@ -1,3 +1,4 @@
+import os
 import secrets
 from pathlib import Path
 
@@ -22,6 +23,29 @@ class Settings(BaseSettings):
     log_max_bytes: int = 5 * 1024 * 1024
     log_backup_count: int = 5
     run_migrations_on_startup: bool = True
+
+    # --- LR5: authentication policy -------------------------------------------------
+    # Secure by default. Legacy stands (LR2 E2E, LR4 load test, mobile client) opt out
+    # explicitly through environment variables.
+    auth_two_factor_enabled: bool = True
+    auth_max_failed_login_attempts: int = 5  # 0 disables lockout
+    auth_otp_ttl_seconds: int = 300
+    auth_otp_max_attempts: int = 3
+    auth_recovery_ttl_seconds: int = 900
+    auth_password_max_age_days: int = 90  # 0 disables planned password rotation
+    auth_password_change_ttl_seconds: int = 600
+
+    # Service API for technical (test) users. Empty value disables the admin API.
+    admin_api_token: str = ""
+
+    # Outgoing mail (second factor, lock notifications, recovery codes).
+    smtp_host: str = ""
+    smtp_port: int = 25
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = False
+    smtp_timeout_seconds: float = 10.0
+    mail_from: str = "StudyMate <no-reply@studymate.local>"
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -77,7 +101,46 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must be at least 32 characters long")
         return value
 
+    @field_validator("admin_api_token")
+    @classmethod
+    def validate_admin_api_token(cls, value: str) -> str:
+        value = value.strip()
+        if value and len(value) < 32:
+            raise ValueError("ADMIN_API_TOKEN must be empty (admin API disabled) or at least 32 characters long")
+        return value
 
-settings = Settings()
+    @field_validator(
+        "auth_max_failed_login_attempts",
+        "auth_password_max_age_days",
+    )
+    @classmethod
+    def validate_non_negative(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("value must be >= 0")
+        return value
+
+    @field_validator(
+        "auth_otp_ttl_seconds",
+        "auth_otp_max_attempts",
+        "auth_recovery_ttl_seconds",
+        "auth_password_change_ttl_seconds",
+    )
+    @classmethod
+    def validate_positive(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("value must be > 0")
+        return value
+
+
+def _secrets_dir() -> str | None:
+    """Docker/Compose/Kubernetes secrets: /run/secrets/<field_name> (e.g. jwt_secret).
+
+    Secrets mounted as files never appear in `docker inspect` or process environment.
+    """
+    path = os.environ.get("SECRETS_DIR", "/run/secrets")
+    return path if Path(path).is_dir() else None
+
+
+settings = Settings(_secrets_dir=_secrets_dir())
 Path(settings.file_storage_dir).mkdir(parents=True, exist_ok=True)
 Path(settings.log_file_path).parent.mkdir(parents=True, exist_ok=True)

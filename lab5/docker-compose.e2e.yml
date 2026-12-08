@@ -1,0 +1,139 @@
+# LR5: disposable stand for BDD E2E authentication tests.
+# Created per run (COMPOSE_PROJECT_NAME), destroyed with `down --volumes`.
+#
+# No password or token is written in this file or anywhere in the repository.
+# Values come from the environment of `run-lab5.sh` (GitLab CI masked variables,
+# OS keyring or ephemeral per-run generation) and are delivered to containers as
+# Docker secrets — files under /run/secrets, invisible in `docker inspect`.
+secrets:
+  db_password:
+    environment: LAB5_DB_PASSWORD
+  database_url:
+    environment: LAB5_DATABASE_URL
+  jwt_secret:
+    environment: LAB5_JWT_SECRET
+  admin_api_token:
+    environment: LAB5_ADMIN_API_TOKEN
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: studymate_lab5
+      POSTGRES_USER: lab5
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    tmpfs:
+      - /var/lib/postgresql/data:rw,size=512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab5 -d studymate_lab5"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # SMTP sink with REST API: the second-factor channel (e-mail) observed by the tests.
+  mailpit:
+    image: axllent/mailpit:v1.34
+    environment:
+      MP_MAX_MESSAGES: 5000
+      MP_SMTP_DISABLE_RDNS: "true"
+    ports:
+      # Web UI/API of the mailbox. Random port in test runs, 8025 in the manual demo stand.
+      - "127.0.0.1:${LAB5_MAIL_UI_PORT:-0}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    image: studymate-lab5-api:latest
+    build:
+      context: ../server
+    environment: &api-env
+      DATABASE_BACKEND: postgresql
+      RUN_MIGRATIONS_ON_STARTUP: "true"
+      FILE_STORAGE_DIR: /tmp/lab5-files
+      LOG_FILE_PATH: /tmp/lab5-api.log
+      LOG_LEVEL: INFO
+      AUTH_TWO_FACTOR_ENABLED: "true"
+      AUTH_MAX_FAILED_LOGIN_ATTEMPTS: "5"
+      AUTH_OTP_MAX_ATTEMPTS: "3"
+      AUTH_OTP_TTL_SECONDS: "300"
+      AUTH_RECOVERY_TTL_SECONDS: "900"
+      AUTH_PASSWORD_MAX_AGE_DAYS: "90"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_FROM: "StudyMate <no-reply@studymate.local>"
+    # database_url, jwt_secret, admin_api_token are read by pydantic-settings from /run/secrets.
+    secrets: [database_url, jwt_secret, admin_api_token]
+    tmpfs:
+      - /tmp:rw,size=256m
+    ports:
+      - "127.0.0.1:${LAB5_API_PORT:-0}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 3s
+
+  # Second instance of the same image on the same DB/mail with a short code lifetime:
+  # code expiry is checked in real time (otp_expiry.feature) without slowing other scenarios.
+  api-short-otp:
+    image: studymate-lab5-api:latest
+    environment:
+      <<: *api-env
+      RUN_MIGRATIONS_ON_STARTUP: "false"  # schema is migrated by `api`; avoids a migration race
+      AUTH_OTP_TTL_SECONDS: "${LAB5_SHORT_OTP_TTL:-5}"
+    secrets: [database_url, jwt_secret, admin_api_token]
+    tmpfs:
+      - /tmp:rw,size=256m
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 3s
+
+  bdd:
+    image: studymate-lab5-bdd:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.bdd-runner
+    environment:
+      LAB5_API_URL: http://api:8000
+      LAB5_API_SHORT_OTP_URL: http://api-short-otp:8000
+      LAB5_MAIL_API_URL: http://mailpit:8025
+      CI_JOB_ID: ${CI_JOB_ID:-}
+    secrets: [admin_api_token]
+    # Reports on the host stay owned by the user who started the run (not root).
+    user: "${LAB5_UID:-0}:${LAB5_GID:-0}"
+    volumes:
+      - ./reports:/reports:z
+    depends_on:
+      api:
+        condition: service_healthy
+      api-short-otp:
+        condition: service_healthy
+    profiles: [tests]
+
+  report:
+    image: studymate-lab5-report:latest
+    build:
+      context: ..
+      dockerfile: lab2/Dockerfile.report
+    user: "${LAB5_UID:-0}:${LAB5_GID:-0}"
+    environment:
+      HOME: /tmp
+    volumes:
+      - ./reports:/reports:z
+    profiles: [report]

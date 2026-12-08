@@ -56,7 +56,6 @@ import com.z23u184.studymate.domain.usecase.UpdateTaskUseCase
 import com.z23u184.studymate.domain.validation.DefaultTaskValidator
 import com.z23u184.studymate.domain.validation.DefaultTopicValidator
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -113,7 +112,7 @@ class RealServerDataIntegrationTest {
     }
 
     @Test
-    fun login_initialSync_pullsRemoteTopic_and_logoutClearsSession() = runTest {
+    fun login_initialSync_pullsRemoteTopic_and_logoutClearsSession() = runBlocking {
         val credentials = TestCredentials.unique()
 
         runtime.authSessionManager.register(credentials.email, credentials.password)
@@ -156,7 +155,7 @@ class RealServerDataIntegrationTest {
     }
 
     @Test
-    fun createTopic_useCase_savesLocally_andPushesToRealServer() = runTest {
+    fun createTopic_useCase_savesLocally_andPushesToRealServer() = runBlocking {
         val credentials = TestCredentials.unique()
         runtime.authSessionManager.register(credentials.email, credentials.password)
         runtime.authSessionManager.login(credentials.email, credentials.password)
@@ -180,7 +179,7 @@ class RealServerDataIntegrationTest {
     }
 
     @Test
-    fun createUpdateDeleteTask_flow_syncsLocalAndRemoteState() = runTest {
+    fun createUpdateDeleteTask_flow_syncsLocalAndRemoteState() = runBlocking {
         val credentials = TestCredentials.unique()
         runtime.authSessionManager.register(credentials.email, credentials.password)
         runtime.authSessionManager.login(credentials.email, credentials.password)

@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-REPORT_DIR="$ROOT/lab2/reports/allure-report"
+REPORT_DIR="${REPORT_DIR:-$ROOT/lab2/reports/allure-report}"
 PORT="${LAB2_REPORT_PORT:-8765}"
 OPEN_BROWSER=0
 if [[ "${1:-}" == "--open" ]]; then OPEN_BROWSER=1; elif [[ $# -gt 0 ]]; then

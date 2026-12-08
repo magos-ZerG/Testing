@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from .api.routes.admin import router as admin_router
 from .api.routes.attachments import router as attachments_router
 from .api.routes.auth import router as auth_router
 from .api.routes.sync import router as sync_router
@@ -30,7 +31,7 @@ async def lifespan(curr_app: FastAPI):
 
 app = FastAPI(
     title='StudyMate Server API',
-    version='1.1.0',
+    version='1.2.0',
     description='Server API for StudyMate',
     lifespan=lifespan,
 )
@@ -97,6 +98,7 @@ async def log_requests(request: Request, call_next):
 app.include_router(auth_router)
 app.include_router(sync_router)
 app.include_router(attachments_router)
+app.include_router(admin_router)
 
 
 @app.get('/health')

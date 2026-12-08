@@ -1,0 +1,137 @@
+# ЛР 4 — тестируемая система (SUT) + генератор нагрузки.
+# На КАЖДЫЙ прогон run-lab4.sh создаёт отдельный compose-проект (lab4_<testid>):
+# новые контейнеры из одного и того же образа studymate-lab4-api с одной и той же конфигурацией,
+# новый пустой том PostgreSQL. После прогона всё удаляется (down --volumes).
+#
+# Разнесение по ядрам (cpuset), чтобы компоненты не конкурировали за одни и те же CPU:
+#   API 0-1 | PostgreSQL 2-3 | k6 4-7 | мониторинг 8-11 (см. docker-compose.monitoring.yml)
+
+x-sut-env: &db-env
+  DATABASE_BACKEND: postgresql
+  DATABASE_URL: postgresql+psycopg://lab4:lab4_only_load_test_password@postgres:5432/studymate_lab4
+  JWT_SECRET: lab4_isolated_load_testing_only_signing_secret_never_use_in_production
+  FILE_STORAGE_DIR: /tmp/lab4-files
+  LOG_FILE_PATH: /tmp/lab4-api.log
+  # LR5 hardening is opt-out for the LR4 load profile (k6 does single-step login and
+  # deliberately sends wrong passwords, which would lock virtual users).
+  AUTH_TWO_FACTOR_ENABLED: "false"
+  AUTH_MAX_FAILED_LOGIN_ATTEMPTS: "0"
+  AUTH_PASSWORD_MAX_AGE_DAYS: "0"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: studymate_lab4
+      POSTGRES_USER: lab4
+      POSTGRES_PASSWORD: lab4_only_load_test_password
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+    volumes:
+      # Анонимный том на диске (а не tmpfs), чтобы был виден реальный дисковый I/O;
+      # удаляется вместе с прогоном.
+      - pgdata:/var/lib/postgresql/data
+    labels:
+      lab4.testid: ${LAB4_TESTID:?LAB4_TESTID is required}
+      lab4.component: postgres
+    cpuset: "${LAB4_CPUSET_DB:-2-3}"
+    mem_limit: ${LAB4_DB_MEM:-1g}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab4 -d studymate_lab4"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: studymate-lab4-api:latest
+    build:
+      context: ../server
+    entrypoint: ["python", "-c", "from app.db.migrations import run_migrations; run_migrations(); print('migrations ok')"]
+    environment:
+      <<: *db-env
+    labels:
+      lab4.testid: ${LAB4_TESTID}
+      lab4.component: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: studymate-lab4-api:latest
+    environment:
+      <<: *db-env
+      RUN_MIGRATIONS_ON_STARTUP: "false"
+      UVICORN_WORKERS: ${LAB4_API_WORKERS:-2}
+      LOG_LEVEL: ${LAB4_API_LOG_LEVEL:-WARNING}
+    tmpfs:
+      - /tmp:rw,size=512m
+    labels:
+      lab4.testid: ${LAB4_TESTID}
+      lab4.component: api
+    cpuset: "${LAB4_CPUSET_API:-0-1}"
+    mem_limit: ${LAB4_API_MEM:-1g}
+    ports:
+      # LAB4_API_PORT=8000 — для полного флоу: эмулятор ходит на 10.0.2.2:8000 (= 127.0.0.1:8000 хоста).
+      - "127.0.0.1:${LAB4_API_PORT:-}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 3s
+
+  k6:
+    image: grafana/k6:1.3.0
+    profiles: [k6]
+    # Пишем отчёт в bind mount от имени текущего пользователя хоста.
+    user: "${LAB4_UID:-1000}:${LAB4_GID:-1000}"
+    working_dir: /lab4
+    volumes:
+      - ./k6:/lab4/k6:ro,z
+      - ./reports:/lab4/reports:z
+    environment:
+      BASE_URL: http://api:8000
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM: "true"
+      K6_PROMETHEUS_RW_PUSH_INTERVAL: 2s
+      K6_PROMETHEUS_RW_STALE_MARKERS: "true"
+      # Ограничиваем системные теги: url даёт огромную кардинальность, операции различаем по name.
+      K6_SYSTEM_TAGS: status,method,name,scenario,expected_response,check
+      K6_NO_USAGE_REPORT: "true"
+      LAB4_TESTID: ${LAB4_TESTID}
+      SCENARIO: ${SCENARIO:-ramp}
+      ERROR_RATE: ${ERROR_RATE:-0}
+      VUS: ${VUS:-}
+      LEVELS: ${LEVELS:-}
+      STEP: ${STEP:-}
+      DURATION: ${DURATION:-}
+      BASE_VUS: ${BASE_VUS:-}
+      PEAK_VUS: ${PEAK_VUS:-}
+      BASELINE_DURATION: ${BASELINE_DURATION:-}
+      PEAK_DURATION: ${PEAK_DURATION:-}
+      RECOVERY_DURATION: ${RECOVERY_DURATION:-}
+      THINK_SCALE: ${THINK_SCALE:-1}
+    command:
+      - run
+      - --quiet
+      - -o
+      - experimental-prometheus-rw
+      - --tag
+      - testid=${LAB4_TESTID}
+      - --summary-trend-stats=avg,min,med,max,p(50),p(75),p(90),p(95),p(99)
+      - k6/studymate.js
+    cpuset: "${LAB4_CPUSET_K6:-4-7}"
+    networks: [default, monitoring]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata: {}
+
+networks:
+  monitoring:
+    name: lab4_monitoring
+    external: true

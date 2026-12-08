@@ -1,0 +1,9 @@
+FROM python:3.12-slim
+WORKDIR /lab5
+COPY requirements.txt /tmp/lab5-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/lab5-requirements.txt
+COPY features ./features
+COPY support ./support
+COPY behave.ini ./behave.ini
+# No secrets in the image: the admin token is mounted at runtime as /run/secrets/admin_api_token.
+CMD ["behave"]

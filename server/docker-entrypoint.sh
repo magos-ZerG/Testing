@@ -22,4 +22,5 @@ else:
     raise SystemExit(f"Database did not become ready in time: {last_error}")
 PY
 
-exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+# UVICORN_WORKERS is used by the LR4 load-test stand (default: single worker as before).
+exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers "${UVICORN_WORKERS:-1}"

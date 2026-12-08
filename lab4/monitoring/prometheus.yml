@@ -1,0 +1,25 @@
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+
+scrape_configs:
+  # CPU / RAM / диск / сеть каждого контейнера (API и PostgreSQL каждого прогона).
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      # Оставляем только метрики, которые нужны для отчёта, — меньше нагрузка на TSDB.
+      - source_labels: [__name__]
+        regex: "container_(cpu_usage_seconds_total|memory_working_set_bytes|memory_rss|fs_reads_bytes_total|fs_writes_bytes_total|blkio_device_usage_total|network_receive_bytes_total|network_transmit_bytes_total|spec_cpu_quota|spec_memory_limit_bytes)"
+        action: keep
+
+  # Метрики мобильного приложения (шаги UI, HTTP на клиенте, CPU/память процесса).
+  - job_name: app
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+# Метрики k6 приходят через remote write: POST /api/v1/write

@@ -60,6 +60,14 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_MAX_BYTES: ${LOG_MAX_BYTES:-5242880}
       LOG_BACKUP_COUNT: ${LOG_BACKUP_COUNT:-5}
+      # LR5. The current mobile client implements single-step login only, so the local
+      # dev stand keeps 2FA off unless AUTH_TWO_FACTOR_ENABLED=true and SMTP_* are provided.
+      AUTH_TWO_FACTOR_ENABLED: ${AUTH_TWO_FACTOR_ENABLED:-false}
+      AUTH_MAX_FAILED_LOGIN_ATTEMPTS: ${AUTH_MAX_FAILED_LOGIN_ATTEMPTS:-5}
+      AUTH_PASSWORD_MAX_AGE_DAYS: ${AUTH_PASSWORD_MAX_AGE_DAYS:-90}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-25}
+      MAIL_FROM: ${MAIL_FROM:-StudyMate <no-reply@studymate.local>}
     volumes:
       - app_storage:/app/storage
 

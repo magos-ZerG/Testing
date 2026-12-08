@@ -1,0 +1,3 @@
+# Браузеры уже есть в базовом образе, доустанавливаем только Python-пакет.
+FROM mcr.microsoft.com/playwright/python:v1.55.0-noble
+RUN pip install --no-cache-dir --break-system-packages playwright==1.55.0
