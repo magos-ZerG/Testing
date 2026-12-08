@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,57 +100,71 @@ private fun FlashcardSessionTestContent(
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = "Таймер: ${formatTestDuration(state.elapsedMs)}",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                text = state.previousBest?.let {
-                    "Лучший результат: ${it.questionsCount} карточек за ${formatTestDuration(it.durationMs)}"
-                } ?: "Лучший результат: пока нет",
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(Modifier.height(16.dp))
-
-            if (state.isStarted && state.currentCard != null) {
-                Text(
-                    text = "Карточка ${state.progress.first} из ${state.progress.second}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!state.isStarted) {
-                    PrimaryButton(
-                        text = if (state.finishDialog == null) "Начать" else "Начать заново",
-                        onClick = onStartClick,
-                    )
-                } else {
-                    FlashcardTestCard(
-                        state = state,
-                        onClick = onCardClick,
-                    )
-                }
-            }
-
-            if (state.isStarted && state.isAnswerVisible) {
-                PrimaryButton(
-                    text = "Далее",
-                    onClick = onNextClick,
-                )
-            }
+            FlashcardSessionTestHeader(state)
+            FlashcardSessionTestBody(state, onStartClick, onCardClick, onNextClick)
         }
+    }
+}
+
+@Composable
+private fun FlashcardSessionTestHeader(state: FlashcardSessionUiState) {
+    Text(
+        text = "Таймер: ${formatTestDuration(state.elapsedMs)}",
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+    )
+
+    Spacer(Modifier.height(8.dp))
+
+    Text(
+        text = state.previousBest?.let {
+            "Лучший результат: ${it.questionsCount} карточек за ${formatTestDuration(it.durationMs)}"
+        } ?: "Лучший результат: пока нет",
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
+    )
+
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun ColumnScope.FlashcardSessionTestBody(
+    state: FlashcardSessionUiState,
+    onStartClick: () -> Unit,
+    onCardClick: () -> Unit,
+    onNextClick: () -> Unit,
+) {
+    if (state.isStarted && state.currentCard != null) {
+        Text(
+            text = "Карточка ${state.progress.first} из ${state.progress.second}",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!state.isStarted) {
+            PrimaryButton(
+                text = if (state.finishDialog == null) "Начать" else "Начать заново",
+                onClick = onStartClick,
+            )
+        } else {
+            FlashcardTestCard(
+                state = state,
+                onClick = onCardClick,
+            )
+        }
+    }
+
+    if (state.isStarted && state.isAnswerVisible) {
+        PrimaryButton(
+            text = "Далее",
+            onClick = onNextClick,
+        )
     }
 }
 
@@ -213,8 +228,8 @@ private fun FlashcardTestFinishDialog(
         text = {
             Text(
                 "Пройдено карточек: ${dialog.questionsCount}. " +
-                        "Время: ${formatTestDuration(dialog.durationMs)}. " +
-                        "Предыдущий лучший результат: $previousBest."
+                    "Время: ${formatTestDuration(dialog.durationMs)}. " +
+                    "Предыдущий лучший результат: $previousBest."
             )
         },
         confirmButton = {
@@ -226,9 +241,13 @@ private fun FlashcardTestFinishDialog(
 }
 
 private fun formatTestDuration(ms: Long): String {
-    val totalSeconds = ms / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    val tenths = (ms % 1000) / 100
+    val totalSeconds = ms / MS_IN_SECOND
+    val minutes = totalSeconds / SECONDS_IN_MINUTE
+    val seconds = totalSeconds % SECONDS_IN_MINUTE
+    val tenths = (ms % MS_IN_SECOND) / MS_IN_TENTH
     return "%02d:%02d.%d".format(minutes, seconds, tenths)
 }
+
+private const val MS_IN_SECOND = 1000
+private const val MS_IN_TENTH = 100
+private const val SECONDS_IN_MINUTE = 60

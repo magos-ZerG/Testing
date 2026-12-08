@@ -37,7 +37,11 @@ fun TaskSolutionBlock(
         Text(
             text = solutionText ?: stringResource(R.string.solution_empty),
             style = MaterialTheme.typography.bodyMedium,
-            color = if (!hasSolution) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            color = if (!hasSolution) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
         )
         SecondaryButton(
             text = stringResource(R.string.add_solution_attachment),

@@ -15,19 +15,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import androidx.lifecycle.Lifecycle
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.ui.common.component.ConfirmDialog
 import com.z23u184.studymate.app.ui.common.component.LoadingContent
 import com.z23u184.studymate.app.ui.common.component.StudyMateScaffold
-import org.koin.androidx.compose.koinViewModel
 import com.z23u184.studymate.app.ui.topic.topiclist.componentTest.*
-
-import androidx.compose.ui.res.stringResource
-import com.z23u184.studymate.app.R
+import org.koin.androidx.compose.koinViewModel
 @Composable
 fun TopicListTestScreen(
     navController: NavHostController,
@@ -66,36 +65,16 @@ fun TopicListTestScreen(
     }
 
     if (showProfileDialog) {
-        AlertDialog(
-            onDismissRequest = { showProfileDialog = false },
-            title = { Text(stringResource(R.string.profile)) },
-            text = {
-                Text(
-                    state.userDisplayName
-                        ?: if (state.isAuthorized) stringResource(R.string.authorized_mode) else stringResource(R.string.local_mode)
-                )
+        ProfileDialog(
+            state = state,
+            onDismiss = { showProfileDialog = false },
+            onLogoutClick = {
+                showProfileDialog = false
+                viewModel.onLogoutClick()
             },
-            confirmButton = {
-                TextButton(onClick = { showProfileDialog = false }) {
-                    Text(stringResource(R.string.close))
-                }
-            },
-            dismissButton = {
-                if (state.isAuthorized) {
-                    TextButton(onClick = {
-                        showProfileDialog = false
-                        viewModel.onLogoutClick()
-                    }) {
-                        Text(stringResource(R.string.logout_from_account))
-                    }
-                } else {
-                    TextButton(onClick = {
-                        showProfileDialog = false
-                        viewModel.onLoginClick()
-                    }) {
-                        Text(stringResource(R.string.login))
-                    }
-                }
+            onLoginClick = {
+                showProfileDialog = false
+                viewModel.onLoginClick()
             },
         )
     }
@@ -134,4 +113,34 @@ fun TopicListTestScreen(
             )
         }
     }
+}
+
+@Composable
+private fun ProfileDialog(
+    state: TopicListScreenUiState,
+    onDismiss: () -> Unit,
+    onLogoutClick: () -> Unit,
+    onLoginClick: () -> Unit,
+) {
+    val mode = if (state.isAuthorized) R.string.authorized_mode else R.string.local_mode
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.profile)) },
+        text = { Text(state.userDisplayName ?: stringResource(mode)) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.close))
+            }
+        },
+        dismissButton = {
+            val (label, onClick) = if (state.isAuthorized) {
+                R.string.logout_from_account to onLogoutClick
+            } else {
+                R.string.login to onLoginClick
+            }
+            TextButton(onClick = onClick) {
+                Text(stringResource(label))
+            }
+        },
+    )
 }

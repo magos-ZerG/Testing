@@ -8,11 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,8 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.ui.task.component.formatDeadline
-import com.z23u184.studymate.app.util.titleResId
 import com.z23u184.studymate.app.ui.task.tasklist.*
+import com.z23u184.studymate.app.util.titleResId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,7 +59,17 @@ fun TaskListItem(
                     AssistChip(onClick = {}, label = { Text(stringResource(item.status.titleResId())) })
                     AssistChip(
                         onClick = {},
-                        label = { Text(if (item.hasSolution) stringResource(R.string.has_solution) else stringResource(R.string.no_solution)) },
+                        label = {
+                            Text(
+                                if (item.hasSolution) {
+                                    stringResource(
+                                        R.string.has_solution
+                                    )
+                                } else {
+                                    stringResource(R.string.no_solution)
+                                }
+                            )
+                        },
                     )
                 }
                 item.deadlineAt?.let {

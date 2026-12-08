@@ -2,15 +2,15 @@ package com.z23u184.studymate.data.repository
 
 import com.z23u184.studymate.data.datasource.local.AttachmentLocalDataSource
 import com.z23u184.studymate.data.datasource.local.FlashcardBestResultLocalDataSource
-import com.z23u184.studymate.data.db.StudyMateDatabase
-import com.z23u184.studymate.data.db.entity.EntitySyncState
-import com.z23u184.studymate.data.db.entity.SyncEntityType
-import com.z23u184.studymate.data.db.entity.SyncOperation
 import com.z23u184.studymate.data.datasource.local.SyncQueueLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TaskLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TaskSolutionLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TopicLocalDataSource
+import com.z23u184.studymate.data.db.StudyMateDatabase
+import com.z23u184.studymate.data.db.entity.EntitySyncState
 import com.z23u184.studymate.data.db.entity.OwnerType
+import com.z23u184.studymate.data.db.entity.SyncEntityType
+import com.z23u184.studymate.data.db.entity.SyncOperation
 import com.z23u184.studymate.data.mapper.TopicEntityMapper
 import com.z23u184.studymate.data.mapper.toEpochMillisValue
 import com.z23u184.studymate.data.sync.queue.SyncQueuePlanner
@@ -39,7 +39,9 @@ class TopicRepositoryImpl(
         val existing = topicLocalDataSource.getTopic(topic.id.value)
         val operation = if (existing == null) SyncOperation.CREATE else SyncOperation.UPDATE
         inTransaction {
-            topicLocalDataSource.saveTopic(TopicEntityMapper.fromDomain(topic, remoteId = existing?.remoteId, syncState = EntitySyncState.DIRTY))
+            topicLocalDataSource.saveTopic(
+                TopicEntityMapper.fromDomain(topic, remoteId = existing?.remoteId, syncState = EntitySyncState.DIRTY)
+            )
             enqueueMutation(SyncEntityType.TOPIC, topic.id.value, operation, topic.updatedAt.toEpochMillisValue())
         }
     }

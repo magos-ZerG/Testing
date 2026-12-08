@@ -2,6 +2,7 @@
 
 Run: python3 -m unittest discover -s lab2/scripts -p 'test_pages_history.py' -v
 """
+
 from __future__ import annotations
 
 import json
@@ -21,14 +22,18 @@ class PagesHistoryTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.site = self.root / "site"
         self.reports = self.root / "reports"
-        self.env = patch.dict(os.environ, {
-            "GITHUB_REPOSITORY": "magos-ZerG/Testing",
-            "GITHUB_RUN_ID": "1000",
-            "GITHUB_RUN_ATTEMPT": "1",
-            "GITHUB_RUN_NUMBER": "1",
-            "GITHUB_WORKFLOW": "lab_02",
-            "LAB2_TEST_CONCLUSION": "success",
-        }, clear=False)
+        self.env = patch.dict(
+            os.environ,
+            {
+                "GITHUB_REPOSITORY": "magos-ZerG/Testing",
+                "GITHUB_RUN_ID": "1000",
+                "GITHUB_RUN_ATTEMPT": "1",
+                "GITHUB_RUN_NUMBER": "1",
+                "GITHUB_WORKFLOW": "lab_02",
+                "LAB2_TEST_CONCLUSION": "success",
+            },
+            clear=False,
+        )
         self.env.start()
         self.addCleanup(self.env.stop)
 
@@ -79,6 +84,7 @@ class PagesHistoryTests(unittest.TestCase):
         self.generated_report([], 1000001)
         finish(self.site, self.reports)
         import shutil
+
         shutil.rmtree(self.site / "history")
         os.environ["GITHUB_RUN_ID"] = "1001"
         prepare(self.site, self.reports)

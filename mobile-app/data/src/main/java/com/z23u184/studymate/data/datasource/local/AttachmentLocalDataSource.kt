@@ -7,7 +7,10 @@ import com.z23u184.studymate.domain.model.AttachmentUploadState
 
 class AttachmentLocalDataSource(private val attachmentDao: AttachmentDao) {
     suspend fun getById(id: String): AttachmentEntity? = attachmentDao.getById(id)
-    suspend fun getByOwner(ownerType: OwnerType, ownerTaskId: String): List<AttachmentEntity> = attachmentDao.getByOwner(ownerType, ownerTaskId)
+    suspend fun getByOwner(
+        ownerType: OwnerType,
+        ownerTaskId: String
+    ): List<AttachmentEntity> = attachmentDao.getByOwner(ownerType, ownerTaskId)
     suspend fun save(entity: AttachmentEntity) = attachmentDao.insertOrReplace(entity)
     suspend fun softDelete(id: String, updatedAtEpochMs: Long) = attachmentDao.markDeleted(id, updatedAtEpochMs)
     suspend fun softDeleteByOwner(ownerType: OwnerType, ownerTaskId: String, updatedAtEpochMs: Long) =

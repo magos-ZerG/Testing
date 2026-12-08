@@ -8,11 +8,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.z23u184.studymate.app.ui.task.taskdetails.*
-
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.z23u184.studymate.app.R
+import com.z23u184.studymate.app.ui.task.taskdetails.*
 @Composable
 fun TaskDetailsActions(
     hasSolution: Boolean,
@@ -22,7 +21,15 @@ fun TaskDetailsActions(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         Button(onClick = onEditSolutionClick, modifier = Modifier.fillMaxWidth()) {
-            Text(if (hasSolution) stringResource(R.string.edit_solution_action) else stringResource(R.string.add_solution_action))
+            Text(
+                if (hasSolution) {
+                    stringResource(
+                        R.string.edit_solution_action
+                    )
+                } else {
+                    stringResource(R.string.add_solution_action)
+                }
+            )
         }
         if (hasSolution) {
             OutlinedButton(onClick = onDeleteSolutionClick, modifier = Modifier.fillMaxWidth()) {

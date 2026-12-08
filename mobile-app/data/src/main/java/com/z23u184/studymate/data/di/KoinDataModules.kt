@@ -1,7 +1,6 @@
 package com.z23u184.studymate.data.di
 
 import androidx.room.Room
-import com.z23u184.studymate.data.db.migration.MIGRATION_1_2
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import com.z23u184.studymate.data.datasource.local.AttachmentLocalDataSource
 import com.z23u184.studymate.data.datasource.local.FlashcardBestResultLocalDataSource
@@ -10,9 +9,10 @@ import com.z23u184.studymate.data.datasource.local.SyncSessionLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TaskLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TaskSolutionLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TopicLocalDataSource
-import com.z23u184.studymate.data.file.AttachmentRemoteFileDownloader
 import com.z23u184.studymate.data.db.StudyMateDatabase
+import com.z23u184.studymate.data.db.migration.MIGRATION_1_2
 import com.z23u184.studymate.data.file.AttachmentFileManager
+import com.z23u184.studymate.data.file.AttachmentRemoteFileDownloader
 import com.z23u184.studymate.data.network.AuthHeaderInterceptor
 import com.z23u184.studymate.data.network.AuthSessionManager
 import com.z23u184.studymate.data.network.NetworkLoggingInterceptor
@@ -21,8 +21,8 @@ import com.z23u184.studymate.data.network.api.StudyMateAuthApi
 import com.z23u184.studymate.data.network.api.StudyMateAuthorizedAuthApi
 import com.z23u184.studymate.data.network.api.StudyMateSyncApi
 import com.z23u184.studymate.data.repository.AttachmentRepositoryImpl
-import com.z23u184.studymate.data.repository.FlashcardRepositoryImpl
 import com.z23u184.studymate.data.repository.AuthRepositoryImpl
+import com.z23u184.studymate.data.repository.FlashcardRepositoryImpl
 import com.z23u184.studymate.data.repository.SessionRepositoryImpl
 import com.z23u184.studymate.data.repository.TaskRepositoryImpl
 import com.z23u184.studymate.data.repository.TaskSolutionRepositoryImpl
@@ -40,6 +40,7 @@ import com.z23u184.studymate.data.sync.remote.RetrofitSyncRemoteDataSource
 import com.z23u184.studymate.data.sync.remote.SyncRemoteDataSource
 import com.z23u184.studymate.data.sync.worker.SyncWorkScheduler
 import com.z23u184.studymate.data.sync.worker.WorkManagerSyncWorkScheduler
+import com.z23u184.studymate.domain.logging.StudyMateLogger
 import com.z23u184.studymate.domain.repository.AttachmentRepository
 import com.z23u184.studymate.domain.repository.AuthRepository
 import com.z23u184.studymate.domain.repository.FlashcardRepository
@@ -48,15 +49,17 @@ import com.z23u184.studymate.domain.repository.TaskRepository
 import com.z23u184.studymate.domain.repository.TaskSolutionRepository
 import com.z23u184.studymate.domain.repository.TopicRepository
 import com.z23u184.studymate.domain.service.SyncGateway
-import com.z23u184.studymate.domain.logging.StudyMateLogger
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import retrofit2.Retrofit
 import java.util.concurrent.TimeUnit
+
+private const val HTTP_TIMEOUT_S = 30L
 
 private val BASE_URL_QUALIFIER = named("studymate_base_url")
 private val AUTH_RETROFIT_QUALIFIER = named("auth_retrofit")
@@ -67,6 +70,14 @@ private val MAIN_OKHTTP_QUALIFIER = named("main_okhttp")
 fun studyMateDataModule(
     baseUrl: String,
 ) = module {
+    networkDefinitions(baseUrl)
+    authorizedApiDefinitions()
+    storageDefinitions()
+    syncAndRepositoryDefinitions()
+}
+
+/** JSON, logging, session storage and the public (unauthorised) auth API. */
+private fun Module.networkDefinitions(baseUrl: String) {
     single(BASE_URL_QUALIFIER) { normalizeBaseUrl(baseUrl) }
 
     single {
@@ -93,9 +104,9 @@ fun studyMateDataModule(
 
     single(AUTH_OKHTTP_QUALIFIER) {
         OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(HTTP_TIMEOUT_S, TimeUnit.SECONDS)
+            .readTimeout(HTTP_TIMEOUT_S, TimeUnit.SECONDS)
+            .writeTimeout(HTTP_TIMEOUT_S, TimeUnit.SECONDS)
             .addInterceptor(get<NetworkLoggingInterceptor>())
             .addInterceptor(get<HttpLoggingInterceptor>())
             .build()
@@ -119,12 +130,15 @@ fun studyMateDataModule(
             authApi = get(),
         )
     }
+}
 
+/** The authorised client: bearer token header + automatic token refresh; sync / account APIs on top of it. */
+private fun Module.authorizedApiDefinitions() {
     single(MAIN_OKHTTP_QUALIFIER) {
         OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(HTTP_TIMEOUT_S, TimeUnit.SECONDS)
+            .readTimeout(HTTP_TIMEOUT_S, TimeUnit.SECONDS)
+            .writeTimeout(HTTP_TIMEOUT_S, TimeUnit.SECONDS)
             .addInterceptor(get<NetworkLoggingInterceptor>())
             .addInterceptor(get<HttpLoggingInterceptor>())
             .addInterceptor(get<AuthHeaderInterceptor>())
@@ -152,7 +166,10 @@ fun studyMateDataModule(
     single<SyncRemoteDataSource> { RetrofitSyncRemoteDataSource(get()) }
     single { LocalStudyDataCleaner(get(), get()) }
     single { AuthSessionManager(get(), get(), get(), get(), get(), get()) }
+}
 
+/** Room database, DAOs and local data sources. */
+private fun Module.storageDefinitions() {
     single {
         Room.databaseBuilder(get(), StudyMateDatabase::class.java, "studymate.db")
             .addMigrations(MIGRATION_1_2)
@@ -175,7 +192,10 @@ fun studyMateDataModule(
     single { FlashcardBestResultLocalDataSource(get()) }
     single { SyncQueueLocalDataSource(get()) }
     single { SyncSessionLocalDataSource(get()) }
+}
 
+/** Synchronisation and the repositories exposed to the domain layer. */
+private fun Module.syncAndRepositoryDefinitions() {
     single { QueueMutationMerger() }
     single { SyncQueuePlanner(get()) }
     single { SyncConflictResolver() }

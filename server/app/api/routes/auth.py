@@ -87,7 +87,9 @@ def verify_login(
 
     On success sets the HttpOnly `studymate_device` cookie that makes this device trusted.
     """
-    return _apply_device_cookie(auth.verify_login_code(payload.challengeId, payload.code, device_token=device), response)
+    return _apply_device_cookie(
+        auth.verify_login_code(payload.challengeId, payload.code, device_token=device), response
+    )
 
 
 @router.post("/password/expired", response_model=StatusResponse)

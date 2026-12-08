@@ -5,8 +5,9 @@ Revises: 20260508_0002
 Create Date: 2026-11-30 00:00:00
 
 """
-from alembic import op
+
 import sqlalchemy as sa
+from alembic import op
 
 revision = "20261130_0003"
 down_revision = "20260508_0002"
@@ -15,7 +16,9 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("users", sa.Column("failed_login_attempts", sa.Integer(), nullable=False, server_default=sa.text("0")))
+    op.add_column(
+        "users", sa.Column("failed_login_attempts", sa.Integer(), nullable=False, server_default=sa.text("0"))
+    )
     op.add_column("users", sa.Column("locked_at", sa.DateTime(timezone=True), nullable=True))
     # Existing users get "changed now" so the rotation policy does not lock everybody out on upgrade.
     op.add_column(

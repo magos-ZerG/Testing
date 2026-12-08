@@ -4,6 +4,7 @@
 Unlike adb's process status, individual INSTRUMENTATION_STATUS_CODE values reflect
 AndroidJUnitRunner test failures. Refuse to report success when no test finished.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -12,7 +13,7 @@ import re
 import time
 from pathlib import Path
 from uuid import uuid4
-from xml.etree.ElementTree import Element, SubElement, ElementTree
+from xml.etree.ElementTree import Element, ElementTree, SubElement
 
 TEST_CLASS = "com.z23u184.studymate.app.StudyMateApplicationE2ETest"
 TEST_NAME = "externalCommandsSyncAndRestoreThroughRealApp"

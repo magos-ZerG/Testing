@@ -9,21 +9,21 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.z23u184.studymate.app.ui.AppUiConfig
 import com.z23u184.studymate.app.ui.auth.login.LoginScreen
+import com.z23u184.studymate.app.ui.auth.login.LoginTestScreen
 import com.z23u184.studymate.app.ui.auth.register.RegisterScreen
+import com.z23u184.studymate.app.ui.auth.register.RegisterTestScreen
 import com.z23u184.studymate.app.ui.flashcards.FlashcardSessionScreen
 import com.z23u184.studymate.app.ui.flashcards.FlashcardSessionTestScreen
 import com.z23u184.studymate.app.ui.task.createtask.CreateTaskScreen
-import com.z23u184.studymate.app.ui.task.taskdetails.TaskDetailsScreen
-import com.z23u184.studymate.app.ui.task.tasklist.TopicTaskListScreen
-import com.z23u184.studymate.app.ui.auth.login.LoginTestScreen
-import com.z23u184.studymate.app.ui.auth.register.RegisterTestScreen
 import com.z23u184.studymate.app.ui.task.createtask.CreateTaskTestScreen
+import com.z23u184.studymate.app.ui.task.taskdetails.TaskDetailsScreen
 import com.z23u184.studymate.app.ui.task.taskdetails.TaskDetailsTestScreen
+import com.z23u184.studymate.app.ui.task.tasklist.TopicTaskListScreen
 import com.z23u184.studymate.app.ui.task.tasklist.TopicTaskListTestScreen
-import com.z23u184.studymate.app.ui.topic.createtopic.CreateTopicTestScreen
-import com.z23u184.studymate.app.ui.topic.topiclist.TopicListTestScreen
 import com.z23u184.studymate.app.ui.topic.createtopic.CreateTopicScreen
+import com.z23u184.studymate.app.ui.topic.createtopic.CreateTopicTestScreen
 import com.z23u184.studymate.app.ui.topic.topiclist.TopicListScreen
+import com.z23u184.studymate.app.ui.topic.topiclist.TopicListTestScreen
 
 @Composable
 fun AppNavGraph(

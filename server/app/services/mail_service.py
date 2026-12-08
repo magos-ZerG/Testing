@@ -1,4 +1,5 @@
 """Outgoing e-mail: the out-of-band channel for the second factor and account recovery."""
+
 import logging
 import smtplib
 from email.message import EmailMessage

@@ -9,29 +9,37 @@ data class QueueMergeDecision(
     val dropIncoming: Boolean = false
 )
 
+/**
+ * Collapses a new local mutation with the mutations of the same entity already waiting in the queue.
+ * The decision depends on the latest queued operation and the incoming one (a 3 x 3 table).
+ */
 class QueueMutationMerger {
     fun merge(existing: List<SyncQueueEntity>, incomingOperation: SyncOperation): QueueMergeDecision {
-        if (existing.isEmpty()) {
-            return QueueMergeDecision(emptyList(), incomingOperation)
-        }
-
-        val latest = existing.maxByOrNull { it.createdAtEpochMs } ?: return QueueMergeDecision(emptyList(), incomingOperation)
+        val latest = existing.maxByOrNull { it.createdAtEpochMs }
+            ?: return QueueMergeDecision(emptyList(), incomingOperation)
+        val ids = existing.map { it.id }
         return when (latest.operation) {
-            SyncOperation.CREATE -> when (incomingOperation) {
-                SyncOperation.CREATE -> QueueMergeDecision(existing.map { it.id }, SyncOperation.CREATE)
-                SyncOperation.UPDATE -> QueueMergeDecision(existing.map { it.id }, SyncOperation.CREATE)
-                SyncOperation.DELETE -> QueueMergeDecision(emptyList(), null)
-            }
-            SyncOperation.UPDATE -> when (incomingOperation) {
-                SyncOperation.CREATE -> QueueMergeDecision(existing.map { it.id }, SyncOperation.UPDATE)
-                SyncOperation.UPDATE -> QueueMergeDecision(existing.map { it.id }, SyncOperation.UPDATE)
-                SyncOperation.DELETE -> QueueMergeDecision(existing.map { it.id }, SyncOperation.DELETE)
-            }
-            SyncOperation.DELETE -> when (incomingOperation) {
-                SyncOperation.CREATE -> QueueMergeDecision(existing.map { it.id }, SyncOperation.CREATE)
-                SyncOperation.UPDATE -> QueueMergeDecision(existing.map { it.id }, SyncOperation.DELETE, dropIncoming = true)
-                SyncOperation.DELETE -> QueueMergeDecision(existing.map { it.id }, SyncOperation.DELETE)
-            }
+            SyncOperation.CREATE -> afterCreate(ids, incomingOperation)
+            SyncOperation.UPDATE -> afterUpdate(ids, incomingOperation)
+            SyncOperation.DELETE -> afterDelete(ids, incomingOperation)
         }
+    }
+
+    /** Not on the server yet: changes stay a CREATE; a delete cancels everything. */
+    private fun afterCreate(ids: List<Long>, incoming: SyncOperation): QueueMergeDecision = when (incoming) {
+        SyncOperation.CREATE, SyncOperation.UPDATE -> QueueMergeDecision(ids, SyncOperation.CREATE)
+        SyncOperation.DELETE -> QueueMergeDecision(emptyList(), null)
+    }
+
+    private fun afterUpdate(ids: List<Long>, incoming: SyncOperation): QueueMergeDecision = when (incoming) {
+        SyncOperation.CREATE, SyncOperation.UPDATE -> QueueMergeDecision(ids, SyncOperation.UPDATE)
+        SyncOperation.DELETE -> QueueMergeDecision(ids, SyncOperation.DELETE)
+    }
+
+    /** A deleted entity ignores later updates; a re-create replaces the delete. */
+    private fun afterDelete(ids: List<Long>, incoming: SyncOperation): QueueMergeDecision = when (incoming) {
+        SyncOperation.CREATE -> QueueMergeDecision(ids, SyncOperation.CREATE)
+        SyncOperation.UPDATE -> QueueMergeDecision(ids, SyncOperation.DELETE, dropIncoming = true)
+        SyncOperation.DELETE -> QueueMergeDecision(ids, SyncOperation.DELETE)
     }
 }

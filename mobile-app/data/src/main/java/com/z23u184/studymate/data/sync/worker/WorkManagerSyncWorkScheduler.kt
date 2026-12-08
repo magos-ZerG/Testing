@@ -12,6 +12,8 @@ import com.z23u184.studymate.data.db.entity.SyncTrigger
 import com.z23u184.studymate.domain.logging.StudyMateLogger
 import java.util.concurrent.TimeUnit
 
+private const val SYNC_BACKOFF_S = 30L
+
 class WorkManagerSyncWorkScheduler(
     context: Context,
 ) : SyncWorkScheduler {
@@ -32,7 +34,7 @@ class WorkManagerSyncWorkScheduler(
             )
             .setBackoffCriteria(
                 BackoffPolicy.EXPONENTIAL,
-                30,
+                SYNC_BACKOFF_S,
                 TimeUnit.SECONDS,
             )
             .build()

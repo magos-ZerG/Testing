@@ -36,7 +36,11 @@ fun TaskDescriptionBlock(
         Text(
             text = description.ifBlank { stringResource(R.string.description_not_added) },
             style = MaterialTheme.typography.bodyMedium,
-            color = if (description.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            color = if (description.isBlank()) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
         )
         SecondaryButton(text = stringResource(R.string.add_condition_attachment), onClick = onAddAttachmentClick)
         if (attachments.isNotEmpty()) {

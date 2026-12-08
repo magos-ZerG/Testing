@@ -22,7 +22,15 @@ fun TaskDetailsActions(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         Button(onClick = onEditSolutionClick, modifier = Modifier.fillMaxWidth()) {
-            Text(if (hasSolution) stringResource(R.string.edit_solution_action) else stringResource(R.string.add_solution_action))
+            Text(
+                if (hasSolution) {
+                    stringResource(
+                        R.string.edit_solution_action
+                    )
+                } else {
+                    stringResource(R.string.add_solution_action)
+                }
+            )
         }
         Button(onClick = onEditTaskClick, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.edit_task_action))

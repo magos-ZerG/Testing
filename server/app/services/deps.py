@@ -116,7 +116,7 @@ def get_current_user(
         payload = decode_token(str(credentials.credentials))
     except Exception:
         logger.warning("Authorization failed: invalid token payload")
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from None
 
     bind_auth_context(subject=str(payload.get("sub") or "-"), token_type=str(payload.get("type") or "-"))
     bind_extra_context(auth_scheme=credentials.scheme)

@@ -63,14 +63,20 @@ class AuthSessionManager(
         val syncResult = syncCoordinator.syncNow(com.z23u184.studymate.data.db.entity.SyncTrigger.AFTER_MUTATION)
         if (syncResult.failedCount > 0) {
             StudyMateLogger.w(TAG, "Logout stopped: sync failed userId=$userId failedCount=${syncResult.failedCount}")
-            throw IllegalStateException("Не удалось завершить синхронизацию перед выходом")
+            error("Не удалось завершить синхронизацию перед выходом")
         }
 
         val refreshToken = authTokenLocalDataSource.getRefreshToken()
         if (!refreshToken.isNullOrBlank()) {
             runCatching { authApi.logout(RefreshRequestDto(refreshToken)) }
                 .onSuccess { StudyMateLogger.i(TAG, "Remote logout completed userId=$userId") }
-                .onFailure { error -> StudyMateLogger.w(TAG, "Remote logout failed; local cleanup will continue userId=$userId", error) }
+                .onFailure { error ->
+                    StudyMateLogger.w(
+                        TAG,
+                        "Remote logout failed; local cleanup will continue userId=$userId",
+                        error
+                    )
+                }
         } else {
             StudyMateLogger.d(TAG, "Remote logout skipped: refresh token is missing userId=$userId")
         }

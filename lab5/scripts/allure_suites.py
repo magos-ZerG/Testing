@@ -4,6 +4,7 @@
 allure-behave labels only the feature, so in the combined CI report (LR2 stages + LR5)
 the scenarios would otherwise be listed loose at the top level.
 """
+
 import json
 import sys
 from pathlib import Path

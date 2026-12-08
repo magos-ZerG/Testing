@@ -33,19 +33,7 @@ class UpdateTaskUseCase(
         val normalizedTitle = title.trim()
         val normalizedDescription = description.trim()
 
-        when (val titleValidation = taskValidator.validateTitle(normalizedTitle)) {
-            is DomainResult.Failure -> return titleValidation
-            is DomainResult.Success -> Unit
-        }
-
-        when (val descriptionValidation = taskValidator.validateDescription(normalizedDescription)) {
-            is DomainResult.Failure -> return descriptionValidation
-            is DomainResult.Success -> Unit
-        }
-
-        if (!taskStatusTransitionPolicy.canMove(task.status, status)) {
-            return DomainResult.Failure(DomainError.InvalidStatusTransition)
-        }
+        validationFailure(task, normalizedTitle, normalizedDescription, status)?.let { return it }
 
         val updated = task.copy(
             title = normalizedTitle,
@@ -58,5 +46,23 @@ class UpdateTaskUseCase(
         taskRepository.save(updated)
         syncAfterMutationUseCase()
         return DomainResult.Success(updated)
+    }
+
+    /** The first violated rule, in the order the user sees them: title, description, status transition. */
+    private fun validationFailure(
+        task: StudyTask,
+        title: String,
+        description: String,
+        status: TaskStatus,
+    ): DomainResult.Failure? {
+        val titleValidation = taskValidator.validateTitle(title)
+        val descriptionValidation = taskValidator.validateDescription(description)
+        return when {
+            titleValidation is DomainResult.Failure -> titleValidation
+            descriptionValidation is DomainResult.Failure -> descriptionValidation
+            !taskStatusTransitionPolicy.canMove(task.status, status) ->
+                DomainResult.Failure(DomainError.InvalidStatusTransition)
+            else -> null
+        }
     }
 }

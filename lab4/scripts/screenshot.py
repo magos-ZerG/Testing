@@ -3,6 +3,7 @@
 
 usage: screenshot.py <grafana_url> <testid> <from_ms> <to_ms> <out.png> [height]
 """
+
 import os
 import sys
 
@@ -16,8 +17,9 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     # Grafana 12 прокручивает внутренний контейнер, поэтому сразу берём высокий viewport —
     # тогда все панели видимы и отрисовываются без прокрутки.
-    page = browser.new_page(viewport={"width": 1700, "height": height}, locale="ru-RU",
-                            timezone_id=os.environ.get("SHOT_TZ") or "UTC")
+    page = browser.new_page(
+        viewport={"width": 1700, "height": height}, locale="ru-RU", timezone_id=os.environ.get("SHOT_TZ") or "UTC"
+    )
     page.goto(url, wait_until="networkidle", timeout=120_000)
     page.wait_for_timeout(8000)
     page.wait_for_load_state("networkidle")

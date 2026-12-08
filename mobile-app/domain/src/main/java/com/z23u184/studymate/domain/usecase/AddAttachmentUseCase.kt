@@ -30,21 +30,9 @@ class AddAttachmentUseCase(
         sizeBytes: Long,
         localPath: String? = null
     ): DomainResult<Attachment> {
-        when (val validation = attachmentValidator.validate(fileName, mimeType, sizeBytes)) {
-            is DomainResult.Failure -> return validation
-            is DomainResult.Success -> Unit
-        }
-
-        when (owner) {
-            is AttachmentOwner.TaskDescription -> {
-                taskRepository.getById(owner.taskId)
-                    ?: return DomainResult.Failure(DomainError.AttachmentOwnerNotFound)
-            }
-            is AttachmentOwner.TaskSolution -> {
-                taskSolutionRepository.getByTaskId(owner.taskId)
-                    ?: return DomainResult.Failure(DomainError.AttachmentOwnerNotFound)
-            }
-        }
+        val validation = attachmentValidator.validate(fileName, mimeType, sizeBytes)
+        if (validation is DomainResult.Failure) return validation
+        if (!ownerExists(owner)) return DomainResult.Failure(DomainError.AttachmentOwnerNotFound)
 
         val attachment = Attachment(
             id = idGenerator.newAttachmentId(),
@@ -54,11 +42,20 @@ class AddAttachmentUseCase(
             sizeBytes = sizeBytes,
             createdAt = clockProvider.now(),
             localPath = localPath,
-            uploadState = if (localPath == null) AttachmentUploadState.NOT_REQUIRED else AttachmentUploadState.PENDING_UPLOAD
+            uploadState = if (localPath == null) {
+                AttachmentUploadState.NOT_REQUIRED
+            } else {
+                AttachmentUploadState.PENDING_UPLOAD
+            }
         )
 
         attachmentRepository.save(attachment)
         syncAfterMutationUseCase()
         return DomainResult.Success(attachment)
+    }
+
+    private suspend fun ownerExists(owner: AttachmentOwner): Boolean = when (owner) {
+        is AttachmentOwner.TaskDescription -> taskRepository.getById(owner.taskId) != null
+        is AttachmentOwner.TaskSolution -> taskSolutionRepository.getByTaskId(owner.taskId) != null
     }
 }

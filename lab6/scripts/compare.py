@@ -10,6 +10,7 @@ For every scenario (ramp/stress/soak) the latest run of each variant is taken
   * monitoring cost: Prometheus, cAdvisor, Grafana, Jaeger (CPU, RAM) vs the API itself.
 Standard library only.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,10 +26,13 @@ VARIANT_TITLE = {
     "trace-extlog": "трассировка вкл. · расширенные логи",
 }
 SCENARIOS = ["ramp", "stress", "soak", "soakerr10", "soakerr20"]
-SCENARIO_TITLE = {"ramp": "ramp — ступенчатый рост нагрузки", "stress": "stress — перегруз и восстановление",
-                  "soak": "soak — стабильная нагрузка",
-                  "soakerr10": "soak-err10 — стабильная нагрузка, 10 % ошибочных операций",
-                  "soakerr20": "soak-err20 — стабильная нагрузка, 20 % ошибочных операций"}
+SCENARIO_TITLE = {
+    "ramp": "ramp — ступенчатый рост нагрузки",
+    "stress": "stress — перегруз и восстановление",
+    "soak": "soak — стабильная нагрузка",
+    "soakerr10": "soak-err10 — стабильная нагрузка, 10 % ошибочных операций",
+    "soakerr20": "soak-err20 — стабильная нагрузка, 20 % ошибочных операций",
+}
 MON = ["prometheus", "cadvisor", "grafana", "jaeger"]
 COLORS = {"base": "#7f8c9a", "trace": "#3b82f6", "extlog": "#f59e0b", "trace-extlog": "#ef4444"}
 
@@ -59,7 +63,10 @@ def load_runs(root: Path) -> dict:
         if recovery_file.exists():
             summary["recovery_simple"] = json.loads(recovery_file.read_text(encoding="utf-8"))
         scenario = run_dir.name.split("-")[1]
-        runs.setdefault(scenario, {})[overhead["variant"]] = {"summary": summary, "overhead": overhead}  # sorted: latest wins
+        runs.setdefault(scenario, {})[overhead["variant"]] = {
+            "summary": summary,
+            "overhead": overhead,
+        }  # sorted: latest wins
     return runs
 
 
@@ -99,10 +106,12 @@ def row_for(run: dict) -> dict:
         "jaeger_spans_accepted": g(o, "jaeger", "spans_accepted"),
         "prom_samples_per_s": g(o, "prometheus_tsdb", "samples_per_s"),
         "monitoring": {
-            svc: {"cpu_s": g(o, "monitoring", svc, "cpu_seconds"),
-                  "cpu_pct_avg": g(o, "monitoring", svc, "cpu_pct_of_core", "avg"),
-                  "ram_avg": g(o, "monitoring", svc, "ram_mib", "avg"),
-                  "ram_max": g(o, "monitoring", svc, "ram_mib", "max")}
+            svc: {
+                "cpu_s": g(o, "monitoring", svc, "cpu_seconds"),
+                "cpu_pct_avg": g(o, "monitoring", svc, "cpu_pct_of_core", "avg"),
+                "ram_avg": g(o, "monitoring", svc, "ram_mib", "avg"),
+                "ram_max": g(o, "monitoring", svc, "ram_mib", "max"),
+            }
             for svc in MON
         },
         "monitoring_total": o.get("monitoring_total", {}),
@@ -117,25 +126,29 @@ def row_for(run: dict) -> dict:
     }
 
 
+def _sub_or_none(value, base):
+    return value - base if value and base else None
+
+
+def add_deltas(row: dict, base: dict) -> None:
+    row["delta_cpu_per_req_pct"] = pct_delta(row["api_cpu_ms_per_req"], base["api_cpu_ms_per_req"])
+    row["delta_ram_avg_mib"] = _sub_or_none(row["api_ram_avg"], base["api_ram_avg"])
+    row["delta_ram_avg_pct"] = pct_delta(row["api_ram_avg"], base["api_ram_avg"])
+    row["delta_p95_pct"] = pct_delta(row["p95_ms"], base["p95_ms"])
+    row["delta_rps_pct"] = pct_delta(row["rps_avg"], base["rps_avg"])
+    # A/B: extra CPU of the API caused by the variant, at the variant's request count.
+    per_req = _sub_or_none(row["api_cpu_ms_per_req"], base["api_cpu_ms_per_req"])
+    row["ab_extra_cpu_s"] = per_req * row["requests"] / 1000 if per_req is not None else None
+
+
 def build(runs: dict) -> dict:
     out: dict = {"scenarios": {}}
-    for scenario in SCENARIOS:
-        if scenario not in runs:
-            continue
+    for scenario in (s for s in SCENARIOS if s in runs):
         rows = {v: row_for(runs[scenario][v]) for v in VARIANTS if v in runs[scenario]}
         base = rows.get("base")
-        for variant, row in rows.items():
+        for row in rows.values():
             if base:
-                row["delta_cpu_per_req_pct"] = pct_delta(row["api_cpu_ms_per_req"], base["api_cpu_ms_per_req"])
-                row["delta_ram_avg_mib"] = (row["api_ram_avg"] - base["api_ram_avg"]) if row["api_ram_avg"] and base["api_ram_avg"] else None
-                row["delta_ram_avg_pct"] = pct_delta(row["api_ram_avg"], base["api_ram_avg"])
-                row["delta_p95_pct"] = pct_delta(row["p95_ms"], base["p95_ms"])
-                row["delta_rps_pct"] = pct_delta(row["rps_avg"], base["rps_avg"])
-                # A/B: extra CPU of the API caused by the variant, at the variant's request count.
-                if row["api_cpu_ms_per_req"] and base["api_cpu_ms_per_req"]:
-                    row["ab_extra_cpu_s"] = (row["api_cpu_ms_per_req"] - base["api_cpu_ms_per_req"]) * row["requests"] / 1000
-                else:
-                    row["ab_extra_cpu_s"] = None
+                add_deltas(row, base)
         out["scenarios"][scenario] = rows
     return out
 
@@ -148,55 +161,113 @@ def f(value, digits=1, suffix="", signed=False):
     return text + suffix
 
 
+def _md_main(rows: dict) -> list[str]:
+    lines = [
+        "| Вариант | Запросов | RPS | Отказы % | p95 мс | CPU API, с | CPU мс/запрос | Δ CPU/запрос | RAM API ср./макс. МБ | Δ RAM | Δ p95 |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for v, r in rows.items():
+        lines.append(
+            f"| `{v}` | {r['requests']} | {f(r['rps_avg'])} | {f(r['failure_pct'], 2)} | {f(r['p95_ms'])} | "
+            f"{f(r['api_cpu_s'])} | {f(r['api_cpu_ms_per_req'], 2)} | {f(r.get('delta_cpu_per_req_pct'), 1, ' %', True)} | "
+            f"{f(r['api_ram_avg'])} / {f(r['api_ram_max'])} | {f(r.get('delta_ram_avg_mib'), 1, ' МБ', True)} | "
+            f"{f(r.get('delta_p95_pct'), 1, ' %', True)} |"
+        )
+    return lines
+
+
+def _or_text(value, text: str, digits: int = 1, suffix: str = "") -> str:
+    return f(value, digits) + suffix if value is not None else text
+
+
+def _md_stress(rows: dict) -> list[str]:
+    lines = [
+        "",
+        "**Перегруз и восстановление.** Упрощённый критерий (`recovery.py`): от конца перегруза до момента, "
+        "после которого 15 с подряд p95 ≤ 1 с и отказов < 1 %. Критерий ЛР 4 (30 с внутри фазы recovery, "
+        "порог 1,5 × p95 baseline) в коротком профиле не успевает сработать — см. LAB6.md.",
+        "",
+        "| Вариант | p95 baseline, мс | p95 перегруз, мс | Снижение VU до базового, с | Восстановление от конца перегруза, с | после снижения VU, с | Критерий ЛР 4 |",
+        "|---|---:|---:|---:|---:|---:|---|",
+    ]
+    for v, r in rows.items():
+        lines.append(
+            f"| `{v}` | {f(r['baseline_p95_ms'])} | {f(r['overload_p95_ms'])} | {f(r['vus_drain_s'], 0)} | "
+            f"{_or_text(r['rec_simple_s'], 'не восстановился', 0)} | {f(r['rec_after_vus_s'], 0)} | "
+            f"{_or_text(r['recovery_s'], 'не сработал', 1, ' с')} |"
+        )
+    return lines
+
+
+def _md_invalid_ops(rows: dict) -> list[str]:
+    return [
+        "",
+        "Доля внештатных операций пользователей: "
+        + ", ".join(f"`{v}` {f(r['invalid_ops_pct'], 1, ' %')}" for v, r in rows.items())
+        + " (ожидаемые 4xx, не считаются отказами).",
+    ]
+
+
+def _stages(by_stage: dict | None) -> str:
+    if not by_stage:
+        return "—"
+    return " / ".join(f(by_stage.get(k), 2) for k in ("create", "end", "export"))
+
+
+def _md_telemetry(rows: dict) -> list[str]:
+    lines = [
+        "",
+        "**Телеметрия внутри API (прямой учёт) и оценка A/B**",
+        "",
+        "| Вариант | CPU трассировки, с (доля CPU API) | create / end / export, с | Спанов | CPU логирования, с (доля) | Записей лога | Лог-файл, МБ | Запись на диск, МБ | Доп. CPU vs base (A/B), с |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for v, r in rows.items():
+        lines.append(
+            f"| `{v}` | {f(r['tracing_cpu_s'], 2)} ({f(r['tracing_share_pct'], 1, ' %')}) | {_stages(r['tracing_cpu_by_stage'])} | "
+            f"{r['spans']} | {f(r['logging_cpu_s'], 2)} ({f(r['logging_share_pct'], 1, ' %')}) | {r['log_records']} | "
+            f"{f(r['log_mib_file'])} | {f(r['api_disk_write_mib'])} | {f(r.get('ab_extra_cpu_s'), 1, '', True)} |"
+        )
+    return lines
+
+
+def _md_monitoring(rows: dict) -> list[str]:
+    lines = [
+        "",
+        "**Ресурсы средств мониторинга за время прогона** (CPU % от одного ядра, среднее · RAM МБ, среднее)",
+        "",
+        "| Вариант | Prometheus | cAdvisor | Grafana | Jaeger | Итого CPU, с | Итого RAM, МБ | CPU мониторинга / CPU API | Сэмплов/с в TSDB | Спанов принято Jaeger |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for v, r in rows.items():
+        m, mt = r["monitoring"], r["monitoring_total"]
+        cells = " | ".join(f"{f(m[s]['cpu_pct_avg'])} % · {f(m[s]['ram_avg'], 0)}" for s in MON)
+        lines.append(
+            f"| `{v}` | {cells} | {f(mt.get('cpu_seconds'))} | {f(mt.get('ram_mib_avg'), 0)} | "
+            f"{f(mt.get('cpu_vs_api_pct'), 1, ' %')} | {f(r['prom_samples_per_s'], 0)} | {f(r['jaeger_spans_accepted'], 0)} |"
+        )
+    return lines
+
+
+def _md_scenario(scenario: str, rows: dict) -> list[str]:
+    lines = [f"## {SCENARIO_TITLE[scenario]}", "", *_md_main(rows)]
+    if scenario == "stress":
+        lines += _md_stress(rows)
+    if scenario.startswith("soakerr"):
+        lines += _md_invalid_ops(rows)
+    return [*lines, *_md_telemetry(rows), *_md_monitoring(rows), ""]
+
+
 def markdown(data: dict) -> str:
-    lines = ["# ЛР 6 — сравнение ресурсов: трассировка и логирование", "",
-             "Источник: `reports/<testid>/summary.json` (ЛР 4) и `overhead.json` (ЛР 6). "
-             "Для каждого сценария взят последний прогон каждого варианта; Δ — относительно `base`.", ""]
+    lines = [
+        "# ЛР 6 — сравнение ресурсов: трассировка и логирование",
+        "",
+        "Источник: `reports/<testid>/summary.json` (ЛР 4) и `overhead.json` (ЛР 6). "
+        "Для каждого сценария взят последний прогон каждого варианта; Δ — относительно `base`.",
+        "",
+    ]
     for scenario, rows in data["scenarios"].items():
-        lines += [f"## {SCENARIO_TITLE[scenario]}", ""]
-        lines += ["| Вариант | Запросов | RPS | Отказы % | p95 мс | CPU API, с | CPU мс/запрос | Δ CPU/запрос | RAM API ср./макс. МиБ | Δ RAM | Δ p95 |",
-                  "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-        for v, r in rows.items():
-            lines.append(
-                f"| `{v}` | {r['requests']} | {f(r['rps_avg'])} | {f(r['failure_pct'], 2)} | {f(r['p95_ms'])} | "
-                f"{f(r['api_cpu_s'])} | {f(r['api_cpu_ms_per_req'], 2)} | {f(r.get('delta_cpu_per_req_pct'), 1, ' %', True)} | "
-                f"{f(r['api_ram_avg'])} / {f(r['api_ram_max'])} | {f(r.get('delta_ram_avg_mib'), 1, ' МиБ', True)} | "
-                f"{f(r.get('delta_p95_pct'), 1, ' %', True)} |")
-        if scenario == "stress":
-            lines += ["", "**Перегруз и восстановление.** Упрощённый критерий (`recovery.py`): от конца перегруза до момента, "
-                      "после которого 15 с подряд p95 ≤ 1 с и отказов < 1 %. Критерий ЛР 4 (30 с внутри фазы recovery, "
-                      "порог 1,5 × p95 baseline) в коротком профиле не успевает сработать — см. LAB6.md.", "",
-                      "| Вариант | p95 baseline, мс | p95 перегруз, мс | Снижение VU до базового, с | Восстановление от конца перегруза, с | после снижения VU, с | Критерий ЛР 4 |",
-                      "|---|---:|---:|---:|---:|---:|---|"]
-            for v, r in rows.items():
-                lr4 = f(r["recovery_s"]) + " с" if r["recovery_s"] is not None else "не сработал"
-                simple = f(r["rec_simple_s"], 0) if r["rec_simple_s"] is not None else "не восстановился"
-                lines.append(f"| `{v}` | {f(r['baseline_p95_ms'])} | {f(r['overload_p95_ms'])} | {f(r['vus_drain_s'], 0)} | "
-                             f"{simple} | {f(r['rec_after_vus_s'], 0)} | {lr4} |")
-        if scenario.startswith("soakerr"):
-            lines += ["", "Доля внештатных операций пользователей: " +
-                      ", ".join(f"`{v}` {f(r['invalid_ops_pct'], 1, ' %')}" for v, r in rows.items()) +
-                      " (ожидаемые 4xx, не считаются отказами)."]
-        lines += ["", "**Телеметрия внутри API (прямой учёт) и оценка A/B**", "",
-                  "| Вариант | CPU трассировки, с (доля CPU API) | create / end / export, с | Спанов | CPU логирования, с (доля) | Записей лога | Лог-файл, МиБ | Запись на диск, МиБ | Доп. CPU vs base (A/B), с |",
-                  "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
-        for v, r in rows.items():
-            st = r["tracing_cpu_by_stage"] or {}
-            stages = " / ".join(f(st.get(k), 2) for k in ("create", "end", "export")) if st else "—"
-            lines.append(
-                f"| `{v}` | {f(r['tracing_cpu_s'], 2)} ({f(r['tracing_share_pct'], 1, ' %')}) | {stages} | {r['spans']} | "
-                f"{f(r['logging_cpu_s'], 2)} ({f(r['logging_share_pct'], 1, ' %')}) | {r['log_records']} | {f(r['log_mib_file'])} | "
-                f"{f(r['api_disk_write_mib'])} | {f(r.get('ab_extra_cpu_s'), 1, '', True)} |")
-        lines += ["", "**Ресурсы средств мониторинга за время прогона** (CPU % от одного ядра, среднее · RAM МиБ, среднее)", "",
-                  "| Вариант | Prometheus | cAdvisor | Grafana | Jaeger | Итого CPU, с | Итого RAM, МиБ | CPU мониторинга / CPU API | Сэмплов/с в TSDB | Спанов принято Jaeger |",
-                  "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-        for v, r in rows.items():
-            m = r["monitoring"]
-            cells = " | ".join(f"{f(m[s]['cpu_pct_avg'])} % · {f(m[s]['ram_avg'], 0)}" for s in MON)
-            mt = r["monitoring_total"]
-            lines.append(f"| `{v}` | {cells} | {f(mt.get('cpu_seconds'))} | {f(mt.get('ram_mib_avg'), 0)} | "
-                         f"{f(mt.get('cpu_vs_api_pct'), 1, ' %')} | {f(r['prom_samples_per_s'], 0)} | {f(r['jaeger_spans_accepted'], 0)} |")
-        lines.append("")
+        lines += _md_scenario(scenario, rows)
     lines += ["## Варианты", ""] + [f"* `{v}` — {t}" for v, t in VARIANT_TITLE.items()]
     return "\n".join(lines) + "\n"
 
@@ -208,8 +279,10 @@ def bars(title: str, values: dict[str, float | None], unit: str, digits: int = 2
     top = max(present.values()) or 1
     width, bar_h, gap, label_w = 520, 22, 8, 150
     height = len(present) * (bar_h + gap) + 30
-    parts = [f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{html.escape(title)}">',
-             f'<text x="0" y="14" class="t">{html.escape(title)}</text>']
+    parts = [
+        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{html.escape(title)}">',
+        f'<text x="0" y="14" class="t">{html.escape(title)}</text>',
+    ]
     y = 26
     for k, v in present.items():
         w = (width - label_w - 70) * v / top
@@ -226,12 +299,23 @@ def html_report(data: dict, md: str) -> str:
     for scenario, rows in data["scenarios"].items():
         charts.append(f"<h2>{html.escape(SCENARIO_TITLE[scenario])}</h2><div class='grid'>")
         charts.append(bars("CPU API на запрос", {v: r["api_cpu_ms_per_req"] for v, r in rows.items()}, "мс"))
-        charts.append(bars("RAM API, среднее", {v: r["api_ram_avg"] for v, r in rows.items()}, "МиБ", 0))
+        charts.append(bars("RAM API, среднее", {v: r["api_ram_avg"] for v, r in rows.items()}, "МБ", 0))
         charts.append(bars("Задержка p95", {v: r["p95_ms"] for v, r in rows.items()}, "мс", 0))
-        charts.append(bars("CPU трассировки + логирования (прямой учёт)",
-                           {v: (r["tracing_cpu_s"] or 0) + (r["logging_cpu_s"] or 0) for v, r in rows.items()}, "с"))
-        charts.append(bars("CPU мониторинга (Prometheus+cAdvisor+Grafana+Jaeger)",
-                           {v: r["monitoring_total"].get("cpu_seconds") for v, r in rows.items()}, "с", 1))
+        charts.append(
+            bars(
+                "CPU трассировки + логирования (прямой учёт)",
+                {v: (r["tracing_cpu_s"] or 0) + (r["logging_cpu_s"] or 0) for v, r in rows.items()},
+                "с",
+            )
+        )
+        charts.append(
+            bars(
+                "CPU мониторинга (Prometheus+cAdvisor+Grafana+Jaeger)",
+                {v: r["monitoring_total"].get("cpu_seconds") for v, r in rows.items()},
+                "с",
+                1,
+            )
+        )
         charts.append(bars("Jaeger: CPU", {v: r["monitoring"]["jaeger"]["cpu_s"] for v, r in rows.items()}, "с", 1))
         charts.append("</div>")
     table_html = md_tables_to_html(md)
@@ -249,7 +333,7 @@ code{{font-size:12px}} p{{color:var(--muted)}}
 </style></head><body>
 <h1>ЛР 6 — ресурсы приложения при разных настройках трассировки и логирования</h1>
 <p>Сценарии ЛР 4 (k6), каждый вариант — свежий стенд; CPU/RAM контейнеров — cAdvisor, прямой учёт — счётчики внутри API.</p>
-{''.join(charts)}
+{"".join(charts)}
 <h2>Таблицы</h2>{table_html}
 </body></html>"""
 
@@ -261,8 +345,13 @@ def md_tables_to_html(md: str) -> str:
         if table:
             head, *body = [r for r in table if not set(r.replace("|", "").strip()) <= set("-:")]
             cells = lambda r: [html.escape(c.strip()).replace("`", "") for c in r.strip("|").split("|")]  # noqa: E731
-            out.append("<table><tr>" + "".join(f"<th>{c}</th>" for c in cells(head)) + "</tr>" +
-                       "".join("<tr>" + "".join(f"<td>{c}</td>" for c in cells(r)) + "</tr>" for r in body) + "</table>")
+            out.append(
+                "<table><tr>"
+                + "".join(f"<th>{c}</th>" for c in cells(head))
+                + "</tr>"
+                + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in cells(r)) + "</tr>" for r in body)
+                + "</table>"
+            )
             table.clear()
 
     for line in md.splitlines():

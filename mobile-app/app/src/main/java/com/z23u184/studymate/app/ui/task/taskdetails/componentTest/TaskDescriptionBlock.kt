@@ -7,13 +7,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.ui.common.component.AttachmentChip
 import com.z23u184.studymate.app.ui.common.component.SecondaryButton
 import com.z23u184.studymate.app.ui.task.taskdetails.*
-
-import androidx.compose.ui.res.stringResource
-import com.z23u184.studymate.app.R
 @Composable
 fun TaskDescriptionBlock(
     description: String,

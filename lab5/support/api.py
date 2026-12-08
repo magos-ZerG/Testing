@@ -1,4 +1,5 @@
 """Thin HTTP clients for the StudyMate public API and the technical-user service API."""
+
 from __future__ import annotations
 
 from http.cookiejar import DefaultCookiePolicy
@@ -56,7 +57,9 @@ class AdminApi:
         return self.http.get(f"{self.base_url}{self.PREFIX}/{user_id}", timeout=TIMEOUT)
 
     def set_password_age(self, user_id: str, days: int) -> requests.Response:
-        return self.http.post(f"{self.base_url}{self.PREFIX}/{user_id}/password-age", json={"days": days}, timeout=TIMEOUT)
+        return self.http.post(
+            f"{self.base_url}{self.PREFIX}/{user_id}/password-age", json={"days": days}, timeout=TIMEOUT
+        )
 
     def delete(self, user_id: str) -> requests.Response:
         return self.http.delete(f"{self.base_url}{self.PREFIX}/{user_id}", timeout=TIMEOUT)

@@ -12,20 +12,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.navigation.AppDestinations
 import com.z23u184.studymate.app.navigation.popBackStackOrNavigate
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.ui.common.component.ConfirmDialog
 import com.z23u184.studymate.app.ui.common.component.StudyMateScaffold
-import org.koin.androidx.compose.koinViewModel
 import com.z23u184.studymate.app.ui.task.tasklist.componentTest.*
-
-import androidx.compose.ui.res.stringResource
-import com.z23u184.studymate.app.R
+import org.koin.androidx.compose.koinViewModel
 @Composable
 fun TopicTaskListTestScreen(
     navController: NavHostController,

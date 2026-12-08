@@ -1,15 +1,12 @@
 """Real repositories + PostgreSQL: duplicate handling, refresh rotation and service auth."""
-from datetime import datetime, timezone
 
 import pytest
-from fastapi import HTTPException
-from sqlalchemy import func, select
-
-from app.core.security import hash_refresh_token
 from app.models.user import RefreshToken, User
 from app.repositories.sql.user_repository import SqlRefreshTokenRepository, SqlUserRepository
 from app.schemas.auth import LoginRequest, RegisterRequest
 from app.services.auth_service import AuthService
+from fastapi import HTTPException
+from sqlalchemy import func, select
 
 pytestmark = pytest.mark.integration
 
@@ -69,4 +66,6 @@ def test_wrong_password_does_not_create_session(sql_session, unique_id):
 
     # Assert
     assert error.value.status_code == 401
-    assert sql_session.scalar(select(func.count()).select_from(RefreshToken).where(RefreshToken.user_id == user.id)) == 0
+    assert (
+        sql_session.scalar(select(func.count()).select_from(RefreshToken).where(RefreshToken.user_id == user.id)) == 0
+    )

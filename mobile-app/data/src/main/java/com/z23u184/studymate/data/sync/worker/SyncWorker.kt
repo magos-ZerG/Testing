@@ -27,7 +27,10 @@ class SyncWorker(
             StudyMateLogger.w(TAG, "Worker sync will retry trigger=$trigger failed=${result.failedCount}")
             Result.retry()
         } else {
-            StudyMateLogger.i(TAG, "Worker sync completed trigger=$trigger pushed=${result.pushedCount} pulled=${result.pulledCount}")
+            StudyMateLogger.i(
+                TAG,
+                "Worker sync completed trigger=$trigger pushed=${result.pushedCount} pulled=${result.pulledCount}"
+            )
             Result.success()
         }
     }

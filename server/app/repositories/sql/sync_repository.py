@@ -1,5 +1,6 @@
 import logging
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -15,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _normalize_delete_flag(operation: str, is_deleted: bool) -> bool:
@@ -141,9 +142,9 @@ def _cascade_delete_topic(db: Session, topic_id: str, deleted_at: datetime) -> N
         if task.updated_at <= deleted_at or not task.is_deleted:
             _cascade_delete_task(db, task, deleted_at)
 
-    flashcard_results = db.execute(
-        select(FlashcardBestResult).where(FlashcardBestResult.topic_id == topic_id)
-    ).scalars().all()
+    flashcard_results = (
+        db.execute(select(FlashcardBestResult).where(FlashcardBestResult.topic_id == topic_id)).scalars().all()
+    )
     for result in flashcard_results:
         if result.updated_at <= deleted_at or not result.is_deleted:
             result.is_deleted = True
@@ -274,407 +275,343 @@ def _find_flashcard_best_result_by_topic(
     ).scalar_one_or_none()
 
 
-def apply_push(db: Session, user_id: str, payload: PushRequest):
-    bind_extra_context(
-        sync_operation='push',
-        sync_topics=len(payload.topics),
-        sync_tasks=len(payload.tasks),
-        sync_solutions=len(payload.solutions),
-        sync_attachments=len(payload.attachmentsMetadata),
-        sync_flashcard_best_results=len(payload.flashcardBestResults),
-    )
-    logger.info(
-        "Sync push started | user_id=%s | topics=%s | tasks=%s | solutions=%s | attachments=%s | flashcard_best_results=%s",
-        user_id,
-        len(payload.topics),
-        len(payload.tasks),
-        len(payload.solutions),
-        len(payload.attachmentsMetadata),
-        len(payload.flashcardBestResults),
-    )
-    topic_results = []
-    task_results = []
-    solution_results = []
-    attachment_results = []
-    flashcard_best_result_results = []
+# --------------------------------------------------------------------------------------------
+# Push: one handler per entity. Every handler returns the PushResultItem for one incoming item.
+# Common shape: find by (user_id, client_id) -> create (or skip a tombstone without parent)
+# -> or merge by "last write wins" (_incoming_should_win).
+# --------------------------------------------------------------------------------------------
+def _find_by_client_id(db: Session, model, user_id: str, client_id: str):
+    return db.execute(select(model).where(model.user_id == user_id, model.client_id == client_id)).scalar_one_or_none()
 
-    for item in payload.topics:
-        incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
-        existing = db.execute(
-            select(Topic).where(Topic.user_id == user_id, Topic.client_id == item.clientId)
-        ).scalar_one_or_none()
 
-        if existing is None:
-            if incoming_deleted:
-                topic_results.append(_create_skip_result(item.clientId, item.updatedAt))
-                continue
-            obj = Topic(
-                id=new_id(),
-                client_id=item.clientId,
-                user_id=user_id,
-                title=item.title,
-                created_at=item.updatedAt,
-                updated_at=item.updatedAt,
-                is_deleted=False,
-            )
-            db.add(obj)
-            db.flush()
-            topic_results.append(_result(obj, "APPLIED"))
-            continue
+def _insert(db: Session, obj) -> PushResultItem:
+    db.add(obj)
+    db.flush()
+    return _result(obj, "APPLIED")
 
-        if _incoming_should_win(
-            item.updatedAt,
-            existing.updated_at,
-            incoming_deleted=incoming_deleted,
-            existing_deleted=existing.is_deleted,
-        ):
+
+def _merge(existing, item, incoming_deleted: bool, apply_update: Callable[[], None]) -> PushResultItem:
+    if _incoming_should_win(
+        item.updatedAt,
+        existing.updated_at,
+        incoming_deleted=incoming_deleted,
+        existing_deleted=existing.is_deleted,
+    ):
+        apply_update()
+        return _result(existing, "APPLIED")
+    return _result(existing, "SKIPPED")
+
+
+def _push_topic(db: Session, user_id: str, item) -> PushResultItem:
+    incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
+    existing = _find_by_client_id(db, Topic, user_id, item.clientId)
+    if existing is not None:
+
+        def update() -> None:
             if incoming_deleted:
                 _mark_deleted(existing, item.updatedAt)
                 _cascade_delete_topic(db, existing.id, item.updatedAt)
             else:
                 _apply_topic_update(existing, item)
-            topic_results.append(_result(existing, "APPLIED"))
-            continue
 
-        topic_results.append(_result(existing, "SKIPPED"))
+        return _merge(existing, item, incoming_deleted, update)
+    if incoming_deleted:
+        return _create_skip_result(item.clientId, item.updatedAt)
+    return _insert(
+        db,
+        Topic(
+            id=new_id(),
+            client_id=item.clientId,
+            user_id=user_id,
+            title=item.title,
+            created_at=item.updatedAt,
+            updated_at=item.updatedAt,
+            is_deleted=False,
+        ),
+    )
 
-    db.flush()
 
-    for item in payload.tasks:
-        incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
-        existing = db.execute(
-            select(Task).where(Task.user_id == user_id, Task.client_id == item.clientId)
-        ).scalar_one_or_none()
+def _push_task(db: Session, user_id: str, item) -> PushResultItem:
+    incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
+    existing = _find_by_client_id(db, Task, user_id, item.clientId)
+    if existing is not None:
+        return _merge(
+            existing, item, incoming_deleted, lambda: _apply_task_update(db, user_id, existing, item, incoming_deleted)
+        )
+    if incoming_deleted and not (item.topicRemoteId or item.topicClientId):
+        return _create_skip_result(item.clientId, item.updatedAt)
+    topic_id = _resolve_parent_topic_id(
+        db, user_id, item.topicRemoteId, item.topicClientId, allow_deleted=incoming_deleted
+    )
+    return _insert(
+        db,
+        Task(
+            id=new_id(),
+            client_id=item.clientId,
+            user_id=user_id,
+            topic_id=topic_id,
+            # A tombstone may arrive without a title.
+            title=(item.title or "") if incoming_deleted else item.title,
+            description=item.description,
+            status=item.status,
+            deadline_at=item.deadlineAt,
+            created_at=item.updatedAt,
+            updated_at=item.updatedAt,
+            is_deleted=incoming_deleted,
+        ),
+    )
 
-        if existing is None:
-            if incoming_deleted:
-                if not item.topicRemoteId and not item.topicClientId:
-                    task_results.append(_create_skip_result(item.clientId, item.updatedAt))
-                    continue
-                topic_id = _resolve_parent_topic_id(
-                    db,
-                    user_id,
-                    item.topicRemoteId,
-                    item.topicClientId,
-                    allow_deleted=True,
-                )
-                obj = Task(
-                    id=new_id(),
-                    client_id=item.clientId,
-                    user_id=user_id,
-                    topic_id=topic_id,
-                    title=item.title or "",
-                    description=item.description,
-                    status=item.status,
-                    deadline_at=item.deadlineAt,
-                    created_at=item.updatedAt,
-                    updated_at=item.updatedAt,
-                    is_deleted=True,
-                )
-                db.add(obj)
-                db.flush()
-                task_results.append(_result(obj, "APPLIED"))
-                continue
 
-            topic_id = _resolve_parent_topic_id(db, user_id, item.topicRemoteId, item.topicClientId)
-            obj = Task(
-                id=new_id(),
-                client_id=item.clientId,
-                user_id=user_id,
-                topic_id=topic_id,
-                title=item.title,
-                description=item.description,
-                status=item.status,
-                deadline_at=item.deadlineAt,
-                created_at=item.updatedAt,
-                updated_at=item.updatedAt,
-                is_deleted=False,
-            )
-            db.add(obj)
-            db.flush()
-            task_results.append(_result(obj, "APPLIED"))
-            continue
+def _push_solution(db: Session, user_id: str, item) -> PushResultItem:
+    incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
+    existing = _find_by_client_id(db, TaskSolution, user_id, item.clientId)
+    if existing is not None:
+        return _merge(
+            existing,
+            item,
+            incoming_deleted,
+            lambda: _apply_solution_update(db, user_id, existing, item, incoming_deleted),
+        )
+    if incoming_deleted and not (item.taskRemoteId or item.taskClientId):
+        return _create_skip_result(item.clientId, item.updatedAt)
+    task_id = _resolve_parent_task_id(db, user_id, item.taskRemoteId, item.taskClientId, allow_deleted=incoming_deleted)
+    return _insert(
+        db,
+        TaskSolution(
+            id=new_id(),
+            client_id=item.clientId,
+            user_id=user_id,
+            task_id=task_id,
+            content=item.content,
+            updated_at=item.updatedAt,
+            is_deleted=incoming_deleted,
+        ),
+    )
 
-        if _incoming_should_win(
-            item.updatedAt,
-            existing.updated_at,
-            incoming_deleted=incoming_deleted,
-            existing_deleted=existing.is_deleted,
-        ):
-            _apply_task_update(db, user_id, existing, item, incoming_deleted)
-            task_results.append(_result(existing, "APPLIED"))
-            continue
 
-        task_results.append(_result(existing, "SKIPPED"))
+def _require_attachment_owner_type(owner_type: str | None, incoming_deleted: bool) -> str:
+    if owner_type is None:
+        # Messages kept exactly as before the LR7 refactoring (API contract).
+        what = "an attachment" if incoming_deleted else "an attachment tombstone"
+        raise HTTPException(status_code=400, detail=f"ownerType is required when creating {what}")
+    _validate_attachment_owner_type(owner_type)
+    return owner_type
 
-    db.flush()
 
-    for item in payload.solutions:
-        incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
-        existing = db.execute(
-            select(TaskSolution).where(TaskSolution.user_id == user_id, TaskSolution.client_id == item.clientId)
-        ).scalar_one_or_none()
+def _push_attachment(db: Session, user_id: str, item) -> PushResultItem:
+    incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
+    existing = _find_by_client_id(db, Attachment, user_id, item.clientId)
+    if existing is not None:
+        return _merge(
+            existing,
+            item,
+            incoming_deleted,
+            lambda: _apply_attachment_update(db, user_id, existing, item, incoming_deleted),
+        )
+    if incoming_deleted and not (item.ownerTaskRemoteId or item.ownerTaskClientId):
+        return _create_skip_result(item.clientId, item.updatedAt)
+    owner_type = _require_attachment_owner_type(item.ownerType, incoming_deleted)
+    owner_task_id = _resolve_parent_task_id(
+        db, user_id, item.ownerTaskRemoteId, item.ownerTaskClientId, allow_deleted=incoming_deleted
+    )
+    return _insert(
+        db,
+        Attachment(
+            id=new_id(),
+            client_id=item.clientId,
+            user_id=user_id,
+            owner_type=owner_type,
+            owner_task_id=owner_task_id,
+            file_name=(item.fileName or "") if incoming_deleted else item.fileName,
+            mime_type=item.mimeType,
+            size_bytes=item.sizeBytes,
+            created_at=item.updatedAt,
+            updated_at=item.updatedAt,
+            is_deleted=incoming_deleted,
+            remote_file_id=item.remoteFileId,
+            upload_state=item.uploadState,
+        ),
+    )
 
-        if existing is None:
-            if incoming_deleted:
-                if not item.taskRemoteId and not item.taskClientId:
-                    solution_results.append(_create_skip_result(item.clientId, item.updatedAt))
-                    continue
-                task_id = _resolve_parent_task_id(
-                    db,
-                    user_id,
-                    item.taskRemoteId,
-                    item.taskClientId,
-                    allow_deleted=True,
-                )
-                obj = TaskSolution(
-                    id=new_id(),
-                    client_id=item.clientId,
-                    user_id=user_id,
-                    task_id=task_id,
-                    content=item.content,
-                    updated_at=item.updatedAt,
-                    is_deleted=True,
-                )
-                db.add(obj)
-                db.flush()
-                solution_results.append(_result(obj, "APPLIED"))
-                continue
 
-            task_id = _resolve_parent_task_id(db, user_id, item.taskRemoteId, item.taskClientId)
-            obj = TaskSolution(
-                id=new_id(),
-                client_id=item.clientId,
-                user_id=user_id,
-                task_id=task_id,
-                content=item.content,
-                updated_at=item.updatedAt,
-                is_deleted=False,
-            )
-            db.add(obj)
-            db.flush()
-            solution_results.append(_result(obj, "APPLIED"))
-            continue
+def _push_new_flashcard_result(db: Session, user_id: str, item) -> PushResultItem:
+    topic_id = _resolve_parent_topic_id(db, user_id, item.topicRemoteId, item.topicClientId)
+    # One best result per topic: a new client id for an existing topic merges into it.
+    existing_by_topic = _find_flashcard_best_result_by_topic(db, user_id, topic_id)
+    if existing_by_topic is not None:
+        _apply_flashcard_best_result_update(db, user_id, existing_by_topic, item, incoming_deleted=False)
+        return _result_for_client(existing_by_topic, item.clientId, "APPLIED")
+    return _insert(
+        db,
+        FlashcardBestResult(
+            id=new_id(),
+            client_id=item.clientId,
+            user_id=user_id,
+            topic_id=topic_id,
+            questions_count=item.questionsCount,
+            duration_ms=item.durationMs,
+            completed_at=item.completedAt,
+            updated_at=item.updatedAt,
+            is_deleted=False,
+        ),
+    )
 
-        if _incoming_should_win(
-            item.updatedAt,
-            existing.updated_at,
-            incoming_deleted=incoming_deleted,
-            existing_deleted=existing.is_deleted,
-        ):
-            _apply_solution_update(db, user_id, existing, item, incoming_deleted)
-            solution_results.append(_result(existing, "APPLIED"))
-            continue
 
-        solution_results.append(_result(existing, "SKIPPED"))
-
-    db.flush()
-
-    for item in payload.attachmentsMetadata:
-        incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
-        existing = db.execute(
-            select(Attachment).where(Attachment.user_id == user_id, Attachment.client_id == item.clientId)
-        ).scalar_one_or_none()
-
-        if existing is None:
-            if incoming_deleted:
-                if not item.ownerTaskRemoteId and not item.ownerTaskClientId:
-                    attachment_results.append(_create_skip_result(item.clientId, item.updatedAt))
-                    continue
-                if item.ownerType is None:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="ownerType is required when creating an attachment",
-                    )
-                _validate_attachment_owner_type(item.ownerType)
-                owner_task_id = _resolve_parent_task_id(
-                    db,
-                    user_id,
-                    item.ownerTaskRemoteId,
-                    item.ownerTaskClientId,
-                    allow_deleted=True,
-                )
-                obj = Attachment(
-                    id=new_id(),
-                    client_id=item.clientId,
-                    user_id=user_id,
-                    owner_type=item.ownerType,
-                    owner_task_id=owner_task_id,
-                    file_name=item.fileName or "",
-                    mime_type=item.mimeType,
-                    size_bytes=item.sizeBytes,
-                    created_at=item.updatedAt,
-                    updated_at=item.updatedAt,
-                    is_deleted=True,
-                    remote_file_id=item.remoteFileId,
-                    upload_state=item.uploadState,
-                )
-                db.add(obj)
-                db.flush()
-                attachment_results.append(_result(obj, "APPLIED"))
-                continue
-
-            if item.ownerType is None:
-                raise HTTPException(
-                    status_code=400,
-                    detail="ownerType is required when creating an attachment tombstone",
-                )
-            _validate_attachment_owner_type(item.ownerType)
-            owner_task_id = _resolve_parent_task_id(db, user_id, item.ownerTaskRemoteId, item.ownerTaskClientId)
-            obj = Attachment(
-                id=new_id(),
-                client_id=item.clientId,
-                user_id=user_id,
-                owner_type=item.ownerType,
-                owner_task_id=owner_task_id,
-                file_name=item.fileName,
-                mime_type=item.mimeType,
-                size_bytes=item.sizeBytes,
-                created_at=item.updatedAt,
-                updated_at=item.updatedAt,
-                is_deleted=False,
-                remote_file_id=item.remoteFileId,
-                upload_state=item.uploadState,
-            )
-            db.add(obj)
-            db.flush()
-            attachment_results.append(_result(obj, "APPLIED"))
-            continue
-
-        if _incoming_should_win(
-            item.updatedAt,
-            existing.updated_at,
-            incoming_deleted=incoming_deleted,
-            existing_deleted=existing.is_deleted,
-        ):
-            _apply_attachment_update(db, user_id, existing, item, incoming_deleted)
-            attachment_results.append(_result(existing, "APPLIED"))
-            continue
-
-        attachment_results.append(_result(existing, "SKIPPED"))
-
-    db.flush()
-
-    for item in payload.flashcardBestResults:
-        incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
-        existing = db.execute(
-            select(FlashcardBestResult).where(
-                FlashcardBestResult.user_id == user_id,
-                FlashcardBestResult.client_id == item.clientId,
-            )
-        ).scalar_one_or_none()
-
-        if existing is None:
-            if incoming_deleted:
-                flashcard_best_result_results.append(_create_skip_result(item.clientId, item.updatedAt))
-                continue
-
-            topic_id = _resolve_parent_topic_id(db, user_id, item.topicRemoteId, item.topicClientId)
-            existing_by_topic = _find_flashcard_best_result_by_topic(db, user_id, topic_id)
-            if existing_by_topic is not None:
-                _apply_flashcard_best_result_update(
-                    db,
-                    user_id,
-                    existing_by_topic,
-                    item,
-                    incoming_deleted=False,
-                )
-                flashcard_best_result_results.append(_result_for_client(existing_by_topic, item.clientId, "APPLIED"))
-                continue
-
-            obj = FlashcardBestResult(
-                id=new_id(),
-                client_id=item.clientId,
-                user_id=user_id,
-                topic_id=topic_id,
-                questions_count=item.questionsCount,
-                duration_ms=item.durationMs,
-                completed_at=item.completedAt,
-                updated_at=item.updatedAt,
-                is_deleted=False,
-            )
-            db.add(obj)
-            db.flush()
-            flashcard_best_result_results.append(_result(obj, "APPLIED"))
-            continue
-
+def _push_flashcard_result(db: Session, user_id: str, item) -> PushResultItem:
+    incoming_deleted = _normalize_delete_flag(item.operation, item.isDeleted)
+    existing = _find_by_client_id(db, FlashcardBestResult, user_id, item.clientId)
+    if existing is None:
         if incoming_deleted:
-            if _incoming_should_win(
-                item.updatedAt,
-                existing.updated_at,
-                incoming_deleted=True,
-                existing_deleted=existing.is_deleted,
-            ):
-                _mark_deleted(existing, item.updatedAt)
-                flashcard_best_result_results.append(_result(existing, "APPLIED"))
-            else:
-                flashcard_best_result_results.append(_result(existing, "SKIPPED"))
-            continue
+            return _create_skip_result(item.clientId, item.updatedAt)
+        return _push_new_flashcard_result(db, user_id, item)
+    if incoming_deleted:
+        return _merge(existing, item, True, lambda: _mark_deleted(existing, item.updatedAt))
+    # Not "last write wins": the better result (more questions, then faster) is kept.
+    _apply_flashcard_best_result_update(db, user_id, existing, item, incoming_deleted=False)
+    return _result(existing, "APPLIED")
 
-        _apply_flashcard_best_result_update(db, user_id, existing, item, incoming_deleted=False)
-        flashcard_best_result_results.append(_result(existing, "APPLIED"))
+
+# Order matters: parents (topics, tasks) are flushed before their children reference them.
+_PUSH_STEPS = (
+    ("topics", "topics", _push_topic),
+    ("tasks", "tasks", _push_task),
+    ("solutions", "solutions", _push_solution),
+    ("attachmentsMetadata", "attachments", _push_attachment),
+    ("flashcardBestResults", "flashcard_best_results", _push_flashcard_result),
+)
+
+
+def apply_push(db: Session, user_id: str, payload: PushRequest):
+    counts = {log_name: len(getattr(payload, field)) for field, log_name, _ in _PUSH_STEPS}
+    bind_extra_context(sync_operation="push", **{f"sync_{name}": n for name, n in counts.items()})
+    logger.info(
+        "Sync push started | user_id=%s | topics=%s | tasks=%s | solutions=%s | attachments=%s"
+        " | flashcard_best_results=%s",
+        user_id,
+        *counts.values(),
+    )
+    results: dict[str, list[PushResultItem]] = {}
+    for field, _, handler in _PUSH_STEPS:
+        results[field] = [handler(db, user_id, item) for item in getattr(payload, field)]
+        db.flush()
 
     db.commit()
     bind_extra_context(
-        applied_topics=sum(1 for x in topic_results if x.status == "APPLIED"),
-        applied_tasks=sum(1 for x in task_results if x.status == "APPLIED"),
-        applied_solutions=sum(1 for x in solution_results if x.status == "APPLIED"),
-        applied_attachments=sum(1 for x in attachment_results if x.status == "APPLIED"),
-        applied_flashcard_best_results=sum(1 for x in flashcard_best_result_results if x.status == "APPLIED"),
+        **{
+            f"applied_{log_name}": sum(1 for x in results[field] if x.status == "APPLIED")
+            for field, log_name, _ in _PUSH_STEPS
+        }
     )
     logger.info("Sync push completed")
+    return results
 
+
+# --------------------------------------------------------------------------------------------
+# Pull
+# --------------------------------------------------------------------------------------------
+def _changed(db: Session, model, user_id: str, since: datetime | None) -> list:
+    stmt = select(model).where(model.user_id == user_id)
+    if since is not None:
+        stmt = stmt.where(model.updated_at > since)
+    return list(db.execute(stmt.order_by(model.updated_at.asc())).scalars().all())
+
+
+def _by_id(db: Session, model, ids: set[str]) -> dict:
+    if not ids:
+        return {}
+    return {x.id: x for x in db.execute(select(model).where(model.id.in_(ids))).scalars().all()}
+
+
+def _with_parent(items: list, parent_key: str, parents: dict, to_dto) -> list[dict]:
+    """Serialises items whose parent row is known (the parent's client id is part of the DTO)."""
+    return [to_dto(x, parents[getattr(x, parent_key)]) for x in items if getattr(x, parent_key) in parents]
+
+
+def _topic_dto(x: Topic) -> dict:
     return {
-        "topics": topic_results,
-        "tasks": task_results,
-        "solutions": solution_results,
-        "attachmentsMetadata": attachment_results,
-        "flashcardBestResults": flashcard_best_result_results,
+        "remoteId": x.id,
+        "clientId": x.client_id,
+        "title": x.title,
+        "createdAt": x.created_at,
+        "updatedAt": x.updated_at,
+        "isDeleted": x.is_deleted,
+    }
+
+
+def _task_dto(x: Task, topic: Topic) -> dict:
+    return {
+        "remoteId": x.id,
+        "clientId": x.client_id,
+        "topicRemoteId": x.topic_id,
+        "topicClientId": topic.client_id,
+        "title": x.title,
+        "description": x.description,
+        "status": x.status,
+        "deadlineAt": x.deadline_at,
+        "createdAt": x.created_at,
+        "updatedAt": x.updated_at,
+        "isDeleted": x.is_deleted,
+    }
+
+
+def _solution_dto(x: TaskSolution, task: Task) -> dict:
+    return {
+        "remoteId": x.id,
+        "clientId": x.client_id,
+        "taskRemoteId": x.task_id,
+        "taskClientId": task.client_id,
+        "content": x.content,
+        "updatedAt": x.updated_at,
+        "isDeleted": x.is_deleted,
+    }
+
+
+def _attachment_dto(x: Attachment, task: Task) -> dict:
+    return {
+        "remoteId": x.id,
+        "clientId": x.client_id,
+        "ownerType": x.owner_type,
+        "ownerTaskRemoteId": x.owner_task_id,
+        "ownerTaskClientId": task.client_id,
+        "fileName": x.file_name,
+        "mimeType": x.mime_type,
+        "sizeBytes": x.size_bytes,
+        "createdAt": x.created_at,
+        "updatedAt": x.updated_at,
+        "isDeleted": x.is_deleted,
+        "remoteFileId": x.remote_file_id,
+        "storageKey": x.storage_key,
+        "uploadState": x.upload_state,
+    }
+
+
+def _flashcard_dto(x: FlashcardBestResult, topic: Topic) -> dict:
+    return {
+        "remoteId": x.id,
+        "clientId": x.client_id,
+        "topicRemoteId": x.topic_id,
+        "topicClientId": topic.client_id,
+        "questionsCount": x.questions_count,
+        "durationMs": x.duration_ms,
+        "completedAt": x.completed_at,
+        "updatedAt": x.updated_at,
+        "isDeleted": x.is_deleted,
     }
 
 
 def pull_changes(db: Session, user_id: str, since: datetime | None):
-    bind_extra_context(sync_operation='pull', sync_since=since.isoformat() if since is not None else '-')
+    bind_extra_context(sync_operation="pull", sync_since=since.isoformat() if since is not None else "-")
     logger.info("Sync pull started | user_id=%s | since=%s", user_id, since)
     now = _now()
 
-    topic_stmt = select(Topic).where(Topic.user_id == user_id)
-    task_stmt = select(Task).where(Task.user_id == user_id)
-    sol_stmt = select(TaskSolution).where(TaskSolution.user_id == user_id)
-    att_stmt = select(Attachment).where(Attachment.user_id == user_id)
-    flashcard_stmt = select(FlashcardBestResult).where(FlashcardBestResult.user_id == user_id)
+    topics = _changed(db, Topic, user_id, since)
+    tasks = _changed(db, Task, user_id, since)
+    solutions = _changed(db, TaskSolution, user_id, since)
+    attachments = _changed(db, Attachment, user_id, since)
+    flashcard_results = _changed(db, FlashcardBestResult, user_id, since)
 
-    if since is not None:
-        topic_stmt = topic_stmt.where(Topic.updated_at > since)
-        task_stmt = task_stmt.where(Task.updated_at > since)
-        sol_stmt = sol_stmt.where(TaskSolution.updated_at > since)
-        att_stmt = att_stmt.where(Attachment.updated_at > since)
-        flashcard_stmt = flashcard_stmt.where(FlashcardBestResult.updated_at > since)
-
-    topics = db.execute(topic_stmt.order_by(Topic.updated_at.asc())).scalars().all()
-    tasks = db.execute(task_stmt.order_by(Task.updated_at.asc())).scalars().all()
-    solutions = db.execute(sol_stmt.order_by(TaskSolution.updated_at.asc())).scalars().all()
-    attachments = db.execute(att_stmt.order_by(Attachment.updated_at.asc())).scalars().all()
-    flashcard_results = db.execute(
-        flashcard_stmt.order_by(FlashcardBestResult.updated_at.asc())
-    ).scalars().all()
-
-    task_topic_ids = {x.topic_id for x in tasks}
-    flashcard_topic_ids = {x.topic_id for x in flashcard_results}
-    all_topic_ids = task_topic_ids | flashcard_topic_ids
-    task_owner_ids = {x.owner_task_id for x in attachments}
-    solution_task_ids = {x.task_id for x in solutions}
-    referenced_task_ids = task_owner_ids | solution_task_ids
-
-    topic_map = {}
-    if all_topic_ids:
-        for topic in db.execute(select(Topic).where(Topic.id.in_(all_topic_ids))).scalars().all():
-            topic_map[topic.id] = topic
-
-    task_map = {}
-    if referenced_task_ids:
-        for task in db.execute(select(Task).where(Task.id.in_(referenced_task_ids))).scalars().all():
-            task_map[task.id] = task
+    topic_map = _by_id(db, Topic, {x.topic_id for x in tasks} | {x.topic_id for x in flashcard_results})
+    task_map = _by_id(db, Task, {x.owner_task_id for x in attachments} | {x.task_id for x in solutions})
 
     bind_extra_context(
         pulled_topics=len(topics),
@@ -687,88 +624,17 @@ def pull_changes(db: Session, user_id: str, since: datetime | None):
 
     return {
         "serverTime": now,
-        "topics": [
-            {
-                "remoteId": x.id,
-                "clientId": x.client_id,
-                "title": x.title,
-                "createdAt": x.created_at,
-                "updatedAt": x.updated_at,
-                "isDeleted": x.is_deleted,
-            }
-            for x in topics
-        ],
-        "tasks": [
-            {
-                "remoteId": x.id,
-                "clientId": x.client_id,
-                "topicRemoteId": x.topic_id,
-                "topicClientId": topic_map[x.topic_id].client_id,
-                "title": x.title,
-                "description": x.description,
-                "status": x.status,
-                "deadlineAt": x.deadline_at,
-                "createdAt": x.created_at,
-                "updatedAt": x.updated_at,
-                "isDeleted": x.is_deleted,
-            }
-            for x in tasks
-            if x.topic_id in topic_map
-        ],
-        "solutions": [
-            {
-                "remoteId": x.id,
-                "clientId": x.client_id,
-                "taskRemoteId": x.task_id,
-                "taskClientId": task_map[x.task_id].client_id,
-                "content": x.content,
-                "updatedAt": x.updated_at,
-                "isDeleted": x.is_deleted,
-            }
-            for x in solutions
-            if x.task_id in task_map
-        ],
-        "attachmentsMetadata": [
-            {
-                "remoteId": x.id,
-                "clientId": x.client_id,
-                "ownerType": x.owner_type,
-                "ownerTaskRemoteId": x.owner_task_id,
-                "ownerTaskClientId": task_map[x.owner_task_id].client_id,
-                "fileName": x.file_name,
-                "mimeType": x.mime_type,
-                "sizeBytes": x.size_bytes,
-                "createdAt": x.created_at,
-                "updatedAt": x.updated_at,
-                "isDeleted": x.is_deleted,
-                "remoteFileId": x.remote_file_id,
-                "storageKey": x.storage_key,
-                "uploadState": x.upload_state,
-            }
-            for x in attachments
-            if x.owner_task_id in task_map
-        ],
-        "flashcardBestResults": [
-            {
-                "remoteId": x.id,
-                "clientId": x.client_id,
-                "topicRemoteId": x.topic_id,
-                "topicClientId": topic_map[x.topic_id].client_id,
-                "questionsCount": x.questions_count,
-                "durationMs": x.duration_ms,
-                "completedAt": x.completed_at,
-                "updatedAt": x.updated_at,
-                "isDeleted": x.is_deleted,
-            }
-            for x in flashcard_results
-            if x.topic_id in topic_map
-        ],
+        "topics": [_topic_dto(x) for x in topics],
+        "tasks": _with_parent(tasks, "topic_id", topic_map, _task_dto),
+        "solutions": _with_parent(solutions, "task_id", task_map, _solution_dto),
+        "attachmentsMetadata": _with_parent(attachments, "owner_task_id", task_map, _attachment_dto),
+        "flashcardBestResults": _with_parent(flashcard_results, "topic_id", topic_map, _flashcard_dto),
         "nextSince": now,
     }
 
 
 def handle_initial_sync(db: Session, user_id: str, payload: InitialSyncRequest):
-    bind_extra_context(sync_operation='initial', pull_since=payload.pullSince.isoformat() if payload.pullSince else '-')
+    bind_extra_context(sync_operation="initial", pull_since=payload.pullSince.isoformat() if payload.pullSince else "-")
     logger.info("Initial sync started")
     push_result = apply_push(db, user_id, payload.push)
     pull_result = pull_changes(db, user_id, payload.pullSince)
@@ -777,7 +643,6 @@ def handle_initial_sync(db: Session, user_id: str, payload: InitialSyncRequest):
         "push": push_result,
         "pull": PullResponse.model_validate(pull_result),
     }
-
 
 
 class SqlSyncRepository:

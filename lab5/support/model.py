@@ -1,4 +1,5 @@
 """Per-scenario state shared by hooks and steps."""
+
 from __future__ import annotations
 
 import re

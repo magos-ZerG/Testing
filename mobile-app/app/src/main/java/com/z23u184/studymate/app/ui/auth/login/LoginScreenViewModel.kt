@@ -1,13 +1,13 @@
 package com.z23u184.studymate.app.ui.auth.login
 
-import com.z23u184.studymate.app.R
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.navigation.AppDestinations
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.util.UiText
 import com.z23u184.studymate.app.util.isValidEmail
+import com.z23u184.studymate.app.util.toUiText
 import com.z23u184.studymate.domain.DomainResult
 import com.z23u184.studymate.domain.usecase.HandleLoginSyncUseCase
 import com.z23u184.studymate.domain.usecase.LoginUseCase
@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+
+/** Same minimum as the server for sign-in (LoginRequest); the server decides whether the password is right. */
+private const val MIN_PASSWORD_LENGTH = 4
 
 class LoginScreenViewModel(
     private val loginUseCase: LoginUseCase,
@@ -41,7 +44,13 @@ class LoginScreenViewModel(
         val email = state.email.trim()
         val password = state.password
         val emailError = if (!isValidEmail(email)) UiText.StringResource(R.string.enter_valid_email) else null
-        val passwordError = if (password.length < 4) UiText.StringResource(R.string.password_too_short) else null
+        val passwordError = if (password.length < MIN_PASSWORD_LENGTH) {
+            UiText.StringResource(
+                R.string.password_too_short
+            )
+        } else {
+            null
+        }
 
         if (emailError != null || passwordError != null) {
             _uiState.value = state.copy(emailError = emailError, passwordError = passwordError)
@@ -52,7 +61,7 @@ class LoginScreenViewModel(
             _uiState.value = _uiState.value.copy(isLoading = true, authError = null)
             runCatching { loginUseCase(email, password) }
                 .onSuccess {
-                    when (val syncResult = handleLoginSyncUseCase()) {
+                    when (handleLoginSyncUseCase()) {
                         is DomainResult.Success -> Unit
                         is DomainResult.Failure -> {
                             _events.send(UiEvent.ShowSnackbar(UiText.StringResource(R.string.login_sync_not_started)))
@@ -62,7 +71,7 @@ class LoginScreenViewModel(
                 }
                 .onFailure {
                     _uiState.value = _uiState.value.copy(
-                        authError = it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.login_error),
+                        authError = it.toUiText(R.string.login_error),
                     )
                 }
             _uiState.value = _uiState.value.copy(isLoading = false)

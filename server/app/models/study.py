@@ -1,11 +1,13 @@
-from datetime import datetime, timezone
-from sqlalchemy import String, DateTime, ForeignKey, Boolean, Text, Integer, UniqueConstraint, Index, CheckConstraint
+from datetime import UTC, datetime
+
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.db.session import Base
 
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Topic(Base):
@@ -106,6 +108,7 @@ class Attachment(Base):
     storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     upload_state: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
+
 class FlashcardBestResult(Base):
     __tablename__ = "flashcard_best_results"
     __table_args__ = (
@@ -134,4 +137,3 @@ class FlashcardBestResult(Base):
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     topic: Mapped["Topic"] = relationship(back_populates="flashcard_best_results")
-

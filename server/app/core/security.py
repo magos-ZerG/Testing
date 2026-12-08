@@ -1,9 +1,11 @@
-from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import secrets
+from datetime import UTC, datetime, timedelta
+
 import jwt
 from passlib.context import CryptContext
+
 from .config import settings
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -18,7 +20,7 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def create_access_token(user_id: str) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
+    expires = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
     payload = {"sub": user_id, "type": "access", "exp": expires}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
@@ -37,12 +39,12 @@ def decode_token(token: str) -> dict:
 
 # --- LR5: one-time codes ---------------------------------------------------------------
 def generate_otp(digits: int = 6) -> str:
-    return f"{secrets.randbelow(10 ** digits):0{digits}d}"
+    return f"{secrets.randbelow(10**digits):0{digits}d}"
 
 
 def hash_one_time_secret(challenge_id: str, secret: str) -> str:
     """Keyed hash: a leaked DB row is useless without JWT_SECRET (6-digit codes are brute-forceable otherwise)."""
-    message = f"{challenge_id}:{secret}".encode("utf-8")
+    message = f"{challenge_id}:{secret}".encode()
     return hmac.new(settings.jwt_secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 

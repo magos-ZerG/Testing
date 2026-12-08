@@ -51,8 +51,11 @@ class SessionPreferencesDataSource(
 
     override suspend fun setAuthorizedUserId(value: String?) {
         dataStore.edit {
-            if (value == null) it.remove(Keys.AUTHORIZED_USER_ID)
-            else it[Keys.AUTHORIZED_USER_ID] = value
+            if (value == null) {
+                it.remove(Keys.AUTHORIZED_USER_ID)
+            } else {
+                it[Keys.AUTHORIZED_USER_ID] = value
+            }
         }
     }
 
@@ -76,8 +79,11 @@ class SessionPreferencesDataSource(
 
     suspend fun setLastSuccessfulSyncAtEpochMs(value: Long?) {
         dataStore.edit {
-            if (value == null) it.remove(Keys.LAST_SUCCESSFUL_SYNC_AT)
-            else it[Keys.LAST_SUCCESSFUL_SYNC_AT] = value
+            if (value == null) {
+                it.remove(Keys.LAST_SUCCESSFUL_SYNC_AT)
+            } else {
+                it[Keys.LAST_SUCCESSFUL_SYNC_AT] = value
+            }
         }
     }
 
@@ -88,8 +94,11 @@ class SessionPreferencesDataSource(
 
     override suspend fun setAccessToken(value: String?) {
         dataStore.edit {
-            if (value == null) it.remove(Keys.ACCESS_TOKEN)
-            else it[Keys.ACCESS_TOKEN] = value
+            if (value == null) {
+                it.remove(Keys.ACCESS_TOKEN)
+            } else {
+                it[Keys.ACCESS_TOKEN] = value
+            }
         }
     }
 
@@ -100,8 +109,11 @@ class SessionPreferencesDataSource(
 
     override suspend fun setRefreshToken(value: String?) {
         dataStore.edit {
-            if (value == null) it.remove(Keys.REFRESH_TOKEN)
-            else it[Keys.REFRESH_TOKEN] = value
+            if (value == null) {
+                it.remove(Keys.REFRESH_TOKEN)
+            } else {
+                it[Keys.REFRESH_TOKEN] = value
+            }
         }
     }
 

@@ -1,0 +1,64 @@
+# LR7: static analysis of the Kotlin code (mobile-app) — detekt 1.23.8 + ktlint rules (detekt-formatting).
+# Builds upon the detekt default config: only the differences are listed here, each with its reason.
+# Run: make lab7-kotlin (also a pre-commit hook for *.kt / *.kts and a CI step before the build).
+
+build:
+  maxIssues: 0                     # any finding fails the check, like ruff / mypy
+
+complexity:
+  CyclomaticComplexMethod:
+    # LR7 requirement: maximum cyclomatic complexity 10. detekt reports a function when CC >= threshold.
+    threshold: 11
+  LongParameterList:
+    # Compose convention: UI state + event callbacks are passed as parameters (state hoisting).
+    # Room @Query functions bind one parameter per SQL placeholder.
+    ignoreAnnotated: ['Composable', 'Query']
+    ignoreDefaultParameters: true
+    # Constructor injection (Koin): every dependency is an explicit constructor parameter.
+    constructorThreshold: 14
+  LongMethod:
+    # Compose UI functions are declarative layout trees; their length is not control-flow complexity
+    # (which is still limited by CyclomaticComplexMethod).
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    # Room DAOs / repository interfaces declare one function per query by design.
+    ignoreAnnotatedFunctions: ['Query', 'Insert', 'Update', 'Delete', 'Upsert', 'Transaction', 'TypeConverter']
+    ignoreOverridden: true
+    ignorePrivate: true
+
+naming:
+  FunctionNaming:
+    # Compose convention: @Composable functions are named like types (PascalCase).
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'   # Compose: top-level constants such as `LightColors`
+
+style:
+  MaxLineLength:
+    maxLineLength: 120             # same as the Python code (pyproject.toml)
+    excludeCommentStatements: true
+  WildcardImport:
+    # Kotlin official code style (IntelliJ "Kotlin style guide") uses on-demand imports for 5+ names
+    # from one package; ktlint's no-wildcard-imports below is disabled for the same reason.
+    active: false
+  MagicNumber:
+    # Compose: sizes, paddings and colours are literals in the layout (`16.dp`, `Color(0xFF...)`).
+    ignoreAnnotated: ['Composable', 'Preview']
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreNamedArgument: true
+  ReturnCount:
+    max: 3
+    excludeGuardClauses: true      # early returns for invalid input are the idiomatic Kotlin guard style
+  UnusedPrivateMember:
+    ignoreAnnotated: ['Preview']
+
+formatting:
+  active: true
+  android: true                    # ktlint "android_studio" code style (Android Kotlin style guide)
+  MaximumLineLength:
+    active: false                  # duplicated by style.MaxLineLength
+  NoWildcardImports:
+    active: false                  # see style.WildcardImport
+  FunctionNaming:
+    ignoreWhenAnnotatedWith: ['Composable']

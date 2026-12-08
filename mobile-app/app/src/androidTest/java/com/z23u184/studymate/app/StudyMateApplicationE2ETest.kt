@@ -113,7 +113,7 @@ class StudyMateApplicationE2ETest {
             "No response from the installed application for $name"
         }
         check(result.getBoolean("ok")) {
-            "Application command $name failed: ${result.getString("error")}" 
+            "Application command $name failed: ${result.getString("error")}"
         }
         return result
     }

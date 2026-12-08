@@ -6,6 +6,15 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _secrets_dir() -> str | None:
+    """Docker/Compose/Kubernetes secrets: /run/secrets/<field_name> (e.g. jwt_secret).
+
+    Secrets mounted as files never appear in `docker inspect` or process environment.
+    """
+    path = os.environ.get("SECRETS_DIR", "/run/secrets")
+    return path if Path(path).is_dir() else None
+
+
 class Settings(BaseSettings):
     database_backend: str = "postgresql"
     database_url: str = "postgresql+psycopg://studymate:studymate@localhost:5432/studymate"
@@ -65,6 +74,7 @@ class Settings(BaseSettings):
     mail_from: str = "StudyMate <no-reply@studymate.local>"
 
     model_config = SettingsConfigDict(
+        secrets_dir=_secrets_dir(),
         env_file=".env",
         env_prefix="",
         case_sensitive=False,
@@ -165,15 +175,6 @@ class Settings(BaseSettings):
         return value
 
 
-def _secrets_dir() -> str | None:
-    """Docker/Compose/Kubernetes secrets: /run/secrets/<field_name> (e.g. jwt_secret).
-
-    Secrets mounted as files never appear in `docker inspect` or process environment.
-    """
-    path = os.environ.get("SECRETS_DIR", "/run/secrets")
-    return path if Path(path).is_dir() else None
-
-
-settings = Settings(_secrets_dir=_secrets_dir())
+settings = Settings()
 Path(settings.file_storage_dir).mkdir(parents=True, exist_ok=True)
 Path(settings.log_file_path).parent.mkdir(parents=True, exist_ok=True)

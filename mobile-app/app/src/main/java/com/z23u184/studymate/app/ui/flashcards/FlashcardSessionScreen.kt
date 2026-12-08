@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -101,59 +102,79 @@ private fun FlashcardSessionContent(
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = stringResource(R.string.flashcards_timer, formatDuration(state.elapsedMs)),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(8.dp))
-            if (state.previousBest != null) {
-                Text(
-                    text = stringResource(
-                        R.string.flashcards_best_result,
-                        state.previousBest.questionsCount,
-                        formatDuration(state.previousBest.durationMs),
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
+            FlashcardSessionHeader(state)
+            FlashcardSessionBody(state, onStartClick, onCardClick, onNextClick)
+        }
+    }
+}
 
-            val progress = state.progress
-            if (state.isStarted && state.currentCard != null) {
-                Text(
-                    text = stringResource(R.string.flashcards_progress, progress.first, progress.second),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+@Composable
+private fun FlashcardSessionHeader(state: FlashcardSessionUiState) {
+    Text(
+        text = stringResource(R.string.flashcards_timer, formatDuration(state.elapsedMs)),
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+    )
+    Spacer(Modifier.height(8.dp))
+    if (state.previousBest != null) {
+        Text(
+            text = stringResource(
+                R.string.flashcards_best_result,
+                state.previousBest.questionsCount,
+                formatDuration(state.previousBest.durationMs),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+}
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!state.isStarted) {
-                    PrimaryButton(
-                        text = if (state.finishDialog == null) stringResource(R.string.flashcards_start) else stringResource(R.string.flashcards_restart),
-                        onClick = onStartClick,
+@Composable
+private fun ColumnScope.FlashcardSessionBody(
+    state: FlashcardSessionUiState,
+    onStartClick: () -> Unit,
+    onCardClick: () -> Unit,
+    onNextClick: () -> Unit,
+) {
+    val progress = state.progress
+    if (state.isStarted && state.currentCard != null) {
+        Text(
+            text = stringResource(R.string.flashcards_progress, progress.first, progress.second),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!state.isStarted) {
+            PrimaryButton(
+                text = if (state.finishDialog == null) {
+                    stringResource(
+                        R.string.flashcards_start
                     )
                 } else {
-                    FlashcardCard(
-                        state = state,
-                        onClick = onCardClick,
-                    )
-                }
-            }
-
-            if (state.isStarted && state.isAnswerVisible) {
-                PrimaryButton(
-                    text = stringResource(R.string.flashcards_next),
-                    onClick = onNextClick,
-                )
-            }
+                    stringResource(R.string.flashcards_restart)
+                },
+                onClick = onStartClick,
+            )
+        } else {
+            FlashcardCard(
+                state = state,
+                onClick = onCardClick,
+            )
         }
+    }
+
+    if (state.isStarted && state.isAnswerVisible) {
+        PrimaryButton(
+            text = stringResource(R.string.flashcards_next),
+            onClick = onNextClick,
+        )
     }
 }
 
@@ -231,9 +252,13 @@ private fun FlashcardFinishDialog(
 }
 
 private fun formatDuration(ms: Long): String {
-    val totalSeconds = ms / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    val tenths = (ms % 1000) / 100
+    val totalSeconds = ms / MS_IN_SECOND
+    val minutes = totalSeconds / SECONDS_IN_MINUTE
+    val seconds = totalSeconds % SECONDS_IN_MINUTE
+    val tenths = (ms % MS_IN_SECOND) / MS_IN_TENTH
     return "%02d:%02d.%d".format(minutes, seconds, tenths)
 }
+
+private const val MS_IN_SECOND = 1000
+private const val MS_IN_TENTH = 100
+private const val SECONDS_IN_MINUTE = 60

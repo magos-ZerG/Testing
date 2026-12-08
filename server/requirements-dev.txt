@@ -1,0 +1,6 @@
+# LR7: static analysis toolchain (pre-commit hook + CI). mypy needs the runtime deps to type-check.
+-r requirements.txt
+ruff==0.17.6
+mypy==2.4.1
+radon==6.0.1
+pre-commit==4.7.0

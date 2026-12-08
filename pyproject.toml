@@ -1,0 +1,55 @@
+# Static analysis configuration for the StudyMate Python code (server, tests, lab tooling).
+# LR7: the same checks run in the pre-commit hook (.pre-commit-config.yaml) and in CI (.gitlab-ci.yml).
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["mobile-app", ".venv", "**/reports"]
+
+[tool.ruff.lint]
+# PEP 8 (E, W), pyflakes (F), isort (I), bugbear (B), pyupgrade (UP), comprehensions (C4),
+# simplify (SIM) and McCabe cyclomatic complexity (C90).
+select = ["E", "W", "F", "I", "B", "UP", "C4", "SIM", "C90"]
+
+[tool.ruff.lint.mccabe]
+# LR7 requirement: maximum cyclomatic complexity 10.
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI dependency injection idiom: Depends(...) in argument defaults.
+"server/app/**/*.py" = ["B008"]
+# Generators of Grafana dashboards / Markdown+HTML reports: long PromQL, table and CSS literals
+# are more readable unbroken. The formatter still governs everything else in these files.
+"lab4/scripts/gen_dashboard.py" = ["E501"]
+"lab6/scripts/gen_dashboard.py" = ["E501"]
+"lab6/scripts/compare.py" = ["E501"]
+"lab2/scripts/pages_site.py" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.12"
+files = ["server/app"]
+check_untyped_defs = true
+no_implicit_optional = true
+strict_equality = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unreachable = true
+show_error_codes = true
+pretty = false
+
+[[tool.mypy.overrides]]
+module = ["passlib.*", "pymongo.*", "bson.*"]
+ignore_missing_imports = true
+
+# LR7: Halstead / maintainability thresholds for tools/complexity_check.py (radon).
+[tool.studymate.complexity]
+paths = ["server", "lab2", "lab4", "lab5", "lab6", "tools"]
+exclude = ["mobile-app", ".venv", "reports"]
+max_cyclomatic = 10
+max_function_halstead_volume = 1000
+max_function_halstead_difficulty = 30
+max_module_halstead_volume = 8000
+min_maintainability_index = 10

@@ -18,11 +18,21 @@ interface FlashcardBestResultDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrReplace(entity: FlashcardBestResultEntity)
 
-    @Query("UPDATE flashcard_best_results SET remoteId = :remoteId, syncState = :syncState, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :id")
+    @Query(
+        "UPDATE flashcard_best_results SET remoteId = :remoteId, syncState = :syncState, updatedAtEpochMs = " +
+            ":updatedAtEpochMs WHERE id = :id"
+    )
     suspend fun updateRemoteMetadata(id: String, remoteId: String?, syncState: EntitySyncState, updatedAtEpochMs: Long)
 
-    @Query("UPDATE flashcard_best_results SET isDeleted = 1, updatedAtEpochMs = :updatedAtEpochMs, syncState = :syncState WHERE topicId = :topicId")
-    suspend fun markDeletedByTopicId(topicId: String, updatedAtEpochMs: Long, syncState: EntitySyncState = EntitySyncState.PENDING_DELETE)
+    @Query(
+        "UPDATE flashcard_best_results SET isDeleted = 1, updatedAtEpochMs = :updatedAtEpochMs, syncState = " +
+            ":syncState WHERE topicId = :topicId"
+    )
+    suspend fun markDeletedByTopicId(
+        topicId: String,
+        updatedAtEpochMs: Long,
+        syncState: EntitySyncState = EntitySyncState.PENDING_DELETE
+    )
 
     @Query("DELETE FROM flashcard_best_results")
     suspend fun deleteAll()

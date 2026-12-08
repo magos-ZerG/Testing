@@ -1,10 +1,9 @@
 package com.z23u184.studymate.app.ui.task.createtask
 
-import com.z23u184.studymate.app.R
-
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.navigation.NavArguments
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.util.UiText
@@ -34,7 +33,9 @@ class CreateTaskScreenViewModel(
     val events = _events.receiveAsFlow()
 
     fun onTitleChanged(value: String) = update { copy(title = value, titleError = null, saveError = null) }
-    fun onDescriptionChanged(value: String) = update { copy(description = value, descriptionError = null, saveError = null) }
+    fun onDescriptionChanged(
+        value: String
+    ) = update { copy(description = value, descriptionError = null, saveError = null) }
 
     fun onStatusChanged(value: TaskStatus) = update {
         copy(selectedStatus = value, saveError = null)

@@ -1,7 +1,9 @@
 import logging
+from collections.abc import Mapping
 from contextvars import ContextVar, Token
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from app.core.config import settings
@@ -9,28 +11,29 @@ from app.core.overhead import measure_handler
 from app.core.telemetry import current_trace_ids
 
 _REQUEST_LOG_FORMAT = (
-    '%(asctime)s | %(levelname)s | %(name)s '
-    '| request_id=%(request_id)s | method=%(method)s | path=%(path)s '
-    '| route=%(route)s | path_params=%(path_params)s '
-    '| client=%(client)s | user_agent=%(user_agent)s '
-    '| user_id=%(user_id)s | user_email=%(user_email)s '
-    '| auth_sub=%(auth_sub)s | token_type=%(token_type)s '
-    '| trace_id=%(trace_id)s | context=%(context)s | %(message)s'
+    "%(asctime)s | %(levelname)s | %(name)s "
+    "| request_id=%(request_id)s | method=%(method)s | path=%(path)s "
+    "| route=%(route)s | path_params=%(path_params)s "
+    "| client=%(client)s | user_agent=%(user_agent)s "
+    "| user_id=%(user_id)s | user_email=%(user_email)s "
+    "| auth_sub=%(auth_sub)s | token_type=%(token_type)s "
+    "| trace_id=%(trace_id)s | context=%(context)s | %(message)s"
 )
 _LOGGING_CONFIGURED = False
 
-_request_id_ctx: ContextVar[str] = ContextVar('request_id', default='-')
-_method_ctx: ContextVar[str] = ContextVar('method', default='-')
-_path_ctx: ContextVar[str] = ContextVar('path', default='-')
-_route_ctx: ContextVar[str] = ContextVar('route', default='-')
-_path_params_ctx: ContextVar[str] = ContextVar('path_params', default='-')
-_client_ctx: ContextVar[str] = ContextVar('client', default='-')
-_user_agent_ctx: ContextVar[str] = ContextVar('user_agent', default='-')
-_user_id_ctx: ContextVar[str] = ContextVar('user_id', default='-')
-_user_email_ctx: ContextVar[str] = ContextVar('user_email', default='-')
-_auth_sub_ctx: ContextVar[str] = ContextVar('auth_sub', default='-')
-_token_type_ctx: ContextVar[str] = ContextVar('token_type', default='-')
-_extra_context_ctx: ContextVar[dict[str, str]] = ContextVar('extra_context', default={})
+_request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
+_method_ctx: ContextVar[str] = ContextVar("method", default="-")
+_path_ctx: ContextVar[str] = ContextVar("path", default="-")
+_route_ctx: ContextVar[str] = ContextVar("route", default="-")
+_path_params_ctx: ContextVar[str] = ContextVar("path_params", default="-")
+_client_ctx: ContextVar[str] = ContextVar("client", default="-")
+_user_agent_ctx: ContextVar[str] = ContextVar("user_agent", default="-")
+_user_id_ctx: ContextVar[str] = ContextVar("user_id", default="-")
+_user_email_ctx: ContextVar[str] = ContextVar("user_email", default="-")
+_auth_sub_ctx: ContextVar[str] = ContextVar("auth_sub", default="-")
+_token_type_ctx: ContextVar[str] = ContextVar("token_type", default="-")
+# Read-only default: bind_extra_context() always copies before changing (copy-on-write).
+_extra_context_ctx: ContextVar[Mapping[str, str]] = ContextVar("extra_context", default=MappingProxyType({}))
 
 
 class RequestContextFilter(logging.Filter):
@@ -64,22 +67,22 @@ def _build_handler(handler: logging.Handler, level: int, formatter: logging.Form
 
 def _normalize_context_value(value: Any) -> str:
     if value is None:
-        return '-'
+        return "-"
     normalized = str(value).strip()
-    return normalized or '-'
+    return normalized or "-"
 
 
-def _format_extra_context(values: dict[str, str]) -> str:
+def _format_extra_context(values: Mapping[str, str]) -> str:
     if not values:
-        return '-'
-    return ','.join(f'{key}={values[key]}' for key in sorted(values))
+        return "-"
+    return ",".join(f"{key}={values[key]}" for key in sorted(values))
 
 
 def _serialize_mapping(values: dict[str, Any]) -> str:
     cleaned = {
         str(key): _normalize_context_value(value)
         for key, value in values.items()
-        if value is not None and _normalize_context_value(value) != '-'
+        if value is not None and _normalize_context_value(value) != "-"
     }
     return _format_extra_context(cleaned)
 
@@ -92,7 +95,7 @@ def configure_logging() -> None:
         return
 
     log_level = getattr(logging, settings.log_level.upper(), logging.INFO)
-    if settings.log_profile == 'extended':
+    if settings.log_profile == "extended":
         log_level = logging.DEBUG
     log_path = Path(settings.log_file_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -104,7 +107,7 @@ def configure_logging() -> None:
             filename=log_path,
             maxBytes=settings.log_max_bytes,
             backupCount=settings.log_backup_count,
-            encoding='utf-8',
+            encoding="utf-8",
         ),
         log_level,
         formatter,
@@ -115,16 +118,16 @@ def configure_logging() -> None:
     root_logger.handlers.clear()
     root_logger.filters.clear()
     root_logger.setLevel(log_level)
-    root_logger.addHandler(measure_handler(file_handler, 'file') if settings.metrics_enabled else file_handler)
-    root_logger.addHandler(measure_handler(stream_handler, 'console') if settings.metrics_enabled else stream_handler)
+    root_logger.addHandler(measure_handler(file_handler, "file") if settings.metrics_enabled else file_handler)
+    root_logger.addHandler(measure_handler(stream_handler, "console") if settings.metrics_enabled else stream_handler)
 
     # Third-party loggers stay quiet even in the extended profile: SQLAlchemy's own engine
     # logger would print bound parameters (password hashes, token hashes), urllib3 would log
     # every OTLP export request. Extended SQL logging is done by app.db.session without params.
-    for noisy in ('sqlalchemy', 'urllib3', 'opentelemetry', 'passlib', 'asyncio', 'multipart', 'python_multipart'):
+    for noisy in ("sqlalchemy", "urllib3", "opentelemetry", "passlib", "asyncio", "multipart", "python_multipart"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
-    for logger_name in ('uvicorn', 'uvicorn.access', 'uvicorn.error', 'fastapi'):
+    for logger_name in ("uvicorn", "uvicorn.access", "uvicorn.error", "fastapi"):
         target_logger = logging.getLogger(logger_name)
         target_logger.handlers.clear()
         target_logger.propagate = True
@@ -133,28 +136,29 @@ def configure_logging() -> None:
     _LOGGING_CONFIGURED = True
 
 
-def bind_request_context(*, request_id: str, method: str, path: str, client: str, user_agent: str) \
-        -> dict[str, Token[Any]]:
+def bind_request_context(
+    *, request_id: str, method: str, path: str, client: str, user_agent: str
+) -> dict[str, Token[Any]]:
     return {
-        'request_id': _request_id_ctx.set(request_id),
-        'method': _method_ctx.set(method),
-        'path': _path_ctx.set(path),
-        'route': _route_ctx.set('-'),
-        'path_params': _path_params_ctx.set('-'),
-        'client': _client_ctx.set(client),
-        'user_agent': _user_agent_ctx.set(user_agent),
-        'user_id': _user_id_ctx.set('-'),
-        'user_email': _user_email_ctx.set('-'),
-        'auth_sub': _auth_sub_ctx.set('-'),
-        'token_type': _token_type_ctx.set('-'),
-        'extra_context': _extra_context_ctx.set({}),
+        "request_id": _request_id_ctx.set(request_id),
+        "method": _method_ctx.set(method),
+        "path": _path_ctx.set(path),
+        "route": _route_ctx.set("-"),
+        "path_params": _path_params_ctx.set("-"),
+        "client": _client_ctx.set(client),
+        "user_agent": _user_agent_ctx.set(user_agent),
+        "user_id": _user_id_ctx.set("-"),
+        "user_email": _user_email_ctx.set("-"),
+        "auth_sub": _auth_sub_ctx.set("-"),
+        "token_type": _token_type_ctx.set("-"),
+        "extra_context": _extra_context_ctx.set({}),
     }
 
 
 def bind_route_context(*, route: str | None, path_params: dict[str, Any] | None) -> dict[str, Token[Any]]:
     return {
-        'route': _route_ctx.set(_normalize_context_value(route)),
-        'path_params': _path_params_ctx.set(_serialize_mapping(path_params or {})),
+        "route": _route_ctx.set(_normalize_context_value(route)),
+        "path_params": _path_params_ctx.set(_serialize_mapping(path_params or {})),
     }
 
 
@@ -175,7 +179,7 @@ def bind_extra_context(**kwargs: Any) -> Token[Any]:
         if not normalized_key:
             continue
         normalized_value = _normalize_context_value(value)
-        if normalized_value == '-':
+        if normalized_value == "-":
             current.pop(normalized_key, None)
         else:
             current[normalized_key] = normalized_value
@@ -187,33 +191,33 @@ def reset_extra_context(token: Token[Any]) -> None:
 
 
 def reset_route_context(tokens: dict[str, Token[Any]]) -> None:
-    _path_params_ctx.reset(tokens['path_params'])
-    _route_ctx.reset(tokens['route'])
+    _path_params_ctx.reset(tokens["path_params"])
+    _route_ctx.reset(tokens["route"])
 
 
 def reset_request_context(tokens: dict[str, Token[Any]]) -> None:
-    _extra_context_ctx.reset(tokens['extra_context'])
-    _token_type_ctx.reset(tokens['token_type'])
-    _auth_sub_ctx.reset(tokens['auth_sub'])
-    _user_email_ctx.reset(tokens['user_email'])
-    _user_id_ctx.reset(tokens['user_id'])
-    _user_agent_ctx.reset(tokens['user_agent'])
-    _client_ctx.reset(tokens['client'])
-    _path_params_ctx.reset(tokens['path_params'])
-    _route_ctx.reset(tokens['route'])
-    _path_ctx.reset(tokens['path'])
-    _method_ctx.reset(tokens['method'])
-    _request_id_ctx.reset(tokens['request_id'])
+    _extra_context_ctx.reset(tokens["extra_context"])
+    _token_type_ctx.reset(tokens["token_type"])
+    _auth_sub_ctx.reset(tokens["auth_sub"])
+    _user_email_ctx.reset(tokens["user_email"])
+    _user_id_ctx.reset(tokens["user_id"])
+    _user_agent_ctx.reset(tokens["user_agent"])
+    _client_ctx.reset(tokens["client"])
+    _path_params_ctx.reset(tokens["path_params"])
+    _route_ctx.reset(tokens["route"])
+    _path_ctx.reset(tokens["path"])
+    _method_ctx.reset(tokens["method"])
+    _request_id_ctx.reset(tokens["request_id"])
 
 
 __all__ = [
-    'bind_auth_context',
-    'bind_extra_context',
-    'bind_request_context',
-    'bind_route_context',
-    'bind_user_context',
-    'configure_logging',
-    'reset_extra_context',
-    'reset_request_context',
-    'reset_route_context',
+    "bind_auth_context",
+    "bind_extra_context",
+    "bind_request_context",
+    "bind_route_context",
+    "bind_user_context",
+    "configure_logging",
+    "reset_extra_context",
+    "reset_request_context",
+    "reset_route_context",
 ]

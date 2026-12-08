@@ -8,6 +8,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val LEVEL_COLUMN_WIDTH = 7 // longest level name: "VERBOSE"
+
 class FileLogSink(
     private val logFile: File,
     private val maxFileSizeBytes: Long = DEFAULT_MAX_FILE_SIZE_BYTES,
@@ -23,7 +25,7 @@ class FileLogSink(
         val text = buildString {
             append(dateFormat.format(Date()))
             append(' ')
-            append(level.name.padEnd(7))
+            append(level.name.padEnd(LEVEL_COLUMN_WIDTH))
             append(' ')
             append(tag)
             append(" | ")

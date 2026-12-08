@@ -21,7 +21,9 @@ private fun randomized(
     seed: Long,
 ): MutableList<FrameworkMethod> = methods.shuffled(Random(seed)).toMutableList()
 
-class RandomOrderRunner @Throws(InitializationError::class) constructor(
+class RandomOrderRunner
+@Throws(InitializationError::class)
+constructor(
     private val labTestClass: Class<*>,
 ) : BlockJUnit4ClassRunner(labTestClass) {
     private val seed = resolveSeed(labTestClass.name)
@@ -36,7 +38,9 @@ class RandomOrderRunner @Throws(InitializationError::class) constructor(
     }
 }
 
-class RandomRobolectricTestRunner @Throws(InitializationError::class) constructor(
+class RandomRobolectricTestRunner
+@Throws(InitializationError::class)
+constructor(
     private val labTestClass: Class<*>,
 ) : RobolectricTestRunner(labTestClass) {
 

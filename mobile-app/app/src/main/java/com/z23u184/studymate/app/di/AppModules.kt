@@ -17,8 +17,8 @@ import com.z23u184.studymate.data.di.studyMateDataModule
 import com.z23u184.studymate.domain.service.ClockProvider
 import com.z23u184.studymate.domain.service.DefaultFlashcardBestResultPolicy
 import com.z23u184.studymate.domain.service.DefaultSyncPolicyService
-import com.z23u184.studymate.domain.service.FlashcardBestResultPolicy
 import com.z23u184.studymate.domain.service.DefaultTaskStatusTransitionPolicy
+import com.z23u184.studymate.domain.service.FlashcardBestResultPolicy
 import com.z23u184.studymate.domain.service.IdGenerator
 import com.z23u184.studymate.domain.service.SyncPolicyService
 import com.z23u184.studymate.domain.service.TaskStatusTransitionPolicy
@@ -31,9 +31,9 @@ import com.z23u184.studymate.domain.usecase.DeleteTaskSolutionUseCase
 import com.z23u184.studymate.domain.usecase.DeleteTaskUseCase
 import com.z23u184.studymate.domain.usecase.DeleteTopicUseCase
 import com.z23u184.studymate.domain.usecase.GetAttachmentsByOwnerUseCase
+import com.z23u184.studymate.domain.usecase.GetAuthorizedUserIdUseCase
 import com.z23u184.studymate.domain.usecase.GetFlashcardBestResultUseCase
 import com.z23u184.studymate.domain.usecase.GetFlashcardsByTopicUseCase
-import com.z23u184.studymate.domain.usecase.GetAuthorizedUserIdUseCase
 import com.z23u184.studymate.domain.usecase.GetTaskByIdUseCase
 import com.z23u184.studymate.domain.usecase.GetTaskSolutionUseCase
 import com.z23u184.studymate.domain.usecase.GetTasksByTopicUseCase
@@ -51,17 +51,17 @@ import com.z23u184.studymate.domain.usecase.SyncAfterMutationUseCase
 import com.z23u184.studymate.domain.usecase.SyncStudyDataUseCase
 import com.z23u184.studymate.domain.usecase.UpdateTaskUseCase
 import com.z23u184.studymate.domain.validation.AttachmentValidator
-import com.z23u184.studymate.domain.validation.TaskValidator
 import com.z23u184.studymate.domain.validation.DefaultAttachmentValidator
 import com.z23u184.studymate.domain.validation.DefaultTaskValidator
-import com.z23u184.studymate.domain.validation.TopicValidator
 import com.z23u184.studymate.domain.validation.DefaultTopicValidator
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
-import kotlin.time.Clock
+import com.z23u184.studymate.domain.validation.TaskValidator
+import com.z23u184.studymate.domain.validation.TopicValidator
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
+import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalUuidApi::class)
 fun appModules(): List<Module> = listOf(
@@ -88,7 +88,9 @@ private val appSupportModule = module {
         object : IdGenerator {
             override fun newTopicId() = com.z23u184.studymate.domain.model.TopicId(Uuid.random().toString())
             override fun newTaskId() = com.z23u184.studymate.domain.model.TaskId(Uuid.random().toString())
-            override fun newTaskSolutionId() = com.z23u184.studymate.domain.model.TaskSolutionId(Uuid.random().toString())
+            override fun newTaskSolutionId() = com.z23u184.studymate.domain.model.TaskSolutionId(
+                Uuid.random().toString()
+            )
             override fun newAttachmentId() = com.z23u184.studymate.domain.model.AttachmentId(Uuid.random().toString())
         }
     }
@@ -137,5 +139,10 @@ private val viewModelModule = module {
     viewModel { TopicTaskListScreenViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { FlashcardSessionViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { CreateTaskScreenViewModel(get(), get()) }
-    viewModel { TaskDetailsScreenViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel {
+        TaskDetailsScreenViewModel(
+            get(), get(), get(), get(), get(), get(), get(),
+            get(), get(), get(), get(), get(), get(),
+        )
+    }
 }

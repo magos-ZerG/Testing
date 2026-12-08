@@ -72,7 +72,7 @@ def resolve_download_path(storage_key: str) -> Path:
         path.relative_to(base_dir)
     except ValueError:
         logger.warning("Download failed: invalid storage key | storage_key=%s", storage_key)
-        raise HTTPException(status_code=400, detail="Invalid storage key")
+        raise HTTPException(status_code=400, detail="Invalid storage key") from None
 
     if not path.is_file():
         logger.warning("Download failed: stored file not found | storage_key=%s", storage_key)

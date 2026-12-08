@@ -10,9 +10,11 @@
 строить графики приложения «по числу пользователей». Сырые события пишутся в JSONL для report.py.
 Только стандартная библиотека.
 """
+
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import signal
@@ -23,6 +25,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections import defaultdict
+from typing import NamedTuple
 
 STEP_BUCKETS = [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 60, 90, 120]
 HTTP_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30]
@@ -75,17 +78,66 @@ class Gauges:
         return out
 
 
+class ProcSample(NamedTuple):
+    """One reading of the app process (/proc/<pid>) and of the whole device (/proc/stat)."""
+
+    ticks: int | None  # utime + stime of the process, clock ticks
+    at: float  # monotonic time of the reading
+    rss_mib: float
+    threads: int
+    dev: list[int]  # aggregate "cpu" line of /proc/stat
+
+
+def _status_value(lines: list[str], key: str) -> int:
+    return next((int(x.split()[1]) for x in lines if x.startswith(key)), 0)
+
+
+def parse_proc_sample(raw: str, now: float) -> ProcSample:
+    lines = raw.splitlines()
+    st = lines[0].rsplit(")", 1)[1].split()
+    return ProcSample(
+        ticks=int(st[11]) + int(st[12]),  # utime + stime (поля 14, 15)
+        at=now,
+        rss_mib=_status_value(lines, "VmRSS") / 1024,
+        threads=_status_value(lines, "Threads"),
+        dev=[int(x) for x in next(x for x in lines if x.startswith("cpu ")).split()[1:]],
+    )
+
+
+def process_cpu_percent(prev: ProcSample | None, cur: ProcSample) -> float | None:
+    """CPU of the process in % of one core between two readings (100 ticks per second)."""
+    if prev is None or prev.ticks is None or cur.ticks is None or prev.ticks > cur.ticks:
+        return None
+    return (cur.ticks - prev.ticks) / 100 / (cur.at - prev.at) * 100
+
+
+def device_cpu_percent(prev: ProcSample | None, cur: ProcSample) -> float | None:
+    """Device-wide CPU load: everything except idle (field 4) and iowait (field 5)."""
+    if prev is None:
+        return None
+    busy = (sum(cur.dev) - cur.dev[3] - cur.dev[4]) - (sum(prev.dev) - prev.dev[3] - prev.dev[4])
+    total = sum(cur.dev) - sum(prev.dev)
+    return busy / total * 100 if total > 0 else None
+
+
 class Exporter:
     def __init__(self, a):
         self.a = a
         self.lock = threading.Lock()
-        self.step_h = Histogram("lab4_app_step_duration_seconds", "Время шага пользовательского флоу в UI приложения", STEP_BUCKETS)
-        self.http_h = Histogram("lab4_app_http_duration_seconds", "Время HTTP-запроса на стороне приложения (OkHttp)", HTTP_BUCKETS)
-        self.start_h = Histogram("lab4_app_cold_start_seconds", "Холодный старт приложения (am start -W TotalTime)", START_BUCKETS)
+        self.step_h = Histogram(
+            "lab4_app_step_duration_seconds", "Время шага пользовательского флоу в UI приложения", STEP_BUCKETS
+        )
+        self.http_h = Histogram(
+            "lab4_app_http_duration_seconds", "Время HTTP-запроса на стороне приложения (OkHttp)", HTTP_BUCKETS
+        )
+        self.start_h = Histogram(
+            "lab4_app_cold_start_seconds", "Холодный старт приложения (am start -W TotalTime)", START_BUCKETS
+        )
         self.counters: dict[tuple, float] = defaultdict(float)
         self.gauges = Gauges()
         self.load_level = "0"
-        self.events = open(a.events, "a", encoding="utf-8") if a.events else None
+        # Opened for the exporter's whole lifetime, closed in main() on shutdown.
+        self.events = open(a.events, "a", encoding="utf-8") if a.events else None  # noqa: SIM115
         self.stop = threading.Event()
 
     # ------------------------------------------------------------------ helpers
@@ -94,10 +146,12 @@ class Exporter:
         return r.stdout
 
     def event(self, kind: str, **fields) -> None:
-        if self.events:
+        events = self.events  # may be detached and closed by main() during shutdown
+        if events:
             fields.update(kind=kind, ts=round(time.time(), 3), load_level=self.load_level)
-            self.events.write(json.dumps(fields, ensure_ascii=False) + "\n")
-            self.events.flush()
+            with contextlib.suppress(ValueError):  # "I/O operation on closed file" while stopping
+                events.write(json.dumps(fields, ensure_ascii=False) + "\n")
+                events.flush()
 
     def inc(self, name: str, labels: dict, v: float = 1) -> None:
         self.counters[(name, tuple(sorted(labels.items())))] += v
@@ -105,8 +159,12 @@ class Exporter:
     # ------------------------------------------------------------------ logcat
     def logcat_loop(self) -> None:
         self.adb("logcat", "-c")
-        proc = subprocess.Popen(["adb", "-s", self.a.serial, "logcat", "-v", "raw", "-v", "tag", "LAB4:I", "Network:V",
-                                 "*:S"], stdout=subprocess.PIPE, text=True, errors="replace")
+        proc = subprocess.Popen(
+            ["adb", "-s", self.a.serial, "logcat", "-v", "raw", "-v", "tag", "LAB4:I", "Network:V", "*:S"],
+            stdout=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        )
         assert proc.stdout
         for line in proc.stdout:
             if self.stop.is_set():
@@ -126,78 +184,92 @@ class Exporter:
             method, path, status, ms = m.group(1), RE_ID.sub("/{id}", m.group(2)), m.group(3), int(m.group(4))
             sc = f"{status[0]}xx"
             with self.lock:
-                self.http_h.observe({"method": method, "path": path, "status": sc, "load_level": self.load_level}, ms / 1000)
-                self.inc("lab4_app_http_requests_total", {"method": method, "path": path, "status": sc, "load_level": self.load_level})
+                self.http_h.observe(
+                    {"method": method, "path": path, "status": sc, "load_level": self.load_level}, ms / 1000
+                )
+                self.inc(
+                    "lab4_app_http_requests_total",
+                    {"method": method, "path": path, "status": sc, "load_level": self.load_level},
+                )
             self.event("http", method=method, path=path, status=int(status), ms=ms)
         elif m := RE_HTTP_FAIL.search(line):
             method, path = m.group(1), RE_ID.sub("/{id}", m.group(2))
             with self.lock:
-                self.inc("lab4_app_http_requests_total", {"method": method, "path": path, "status": "error", "load_level": self.load_level})
+                self.inc(
+                    "lab4_app_http_requests_total",
+                    {"method": method, "path": path, "status": "error", "load_level": self.load_level},
+                )
             self.event("http", method=method, path=path, status=0, ms=None)
 
     # ------------------------------------------------------------------ ресурсы процесса
     def resources_loop(self) -> None:
-        prev_ticks = prev_t = None
-        prev_dev = None
+        prev: ProcSample | None = None
         last_meminfo = 0.0
         while not self.stop.is_set():
             try:
                 pid = self.adb("shell", "pidof", self.a.package, timeout=5).strip().split(" ")[0]
                 if pid:
-                    raw = self.adb("shell", f"cat /proc/{pid}/stat; grep -E 'VmRSS|Threads' /proc/{pid}/status; head -1 /proc/stat", timeout=5)
-                    lines = raw.splitlines()
-                    st = lines[0].rsplit(")", 1)[1].split()
-                    ticks = int(st[11]) + int(st[12])  # utime + stime (поля 14, 15)
-                    now = time.monotonic()
-                    rss = next((int(x.split()[1]) for x in lines if x.startswith("VmRSS")), 0) / 1024
-                    threads = next((int(x.split()[1]) for x in lines if x.startswith("Threads")), 0)
-                    dev = [int(x) for x in next(x for x in lines if x.startswith("cpu ")).split()[1:]]
-                    with self.lock:
-                        if prev_ticks is not None and prev_t is not None and prev_ticks <= ticks:
-                            cpu = (ticks - prev_ticks) / 100 / (now - prev_t) * 100
-                            self.gauges.set("lab4_app_cpu_percent", "CPU процесса приложения, % одного ядра", round(cpu, 2))
-                            self.event("res", cpu_pct=round(cpu, 2), rss_mib=round(rss, 1))
-                        if prev_dev is not None:
-                            busy = (sum(dev) - dev[3] - dev[4]) - (sum(prev_dev) - prev_dev[3] - prev_dev[4])
-                            total = sum(dev) - sum(prev_dev)
-                            if total > 0:
-                                self.gauges.set("lab4_app_device_cpu_percent", "Загрузка CPU всего эмулятора, %", round(busy / total * 100, 2))
-                        self.gauges.set("lab4_app_memory_rss_mib", "RSS процесса приложения, МиБ", round(rss, 1))
-                        self.gauges.set("lab4_app_threads", "Потоков в процессе приложения", threads)
-                        self.gauges.set("lab4_app_up", "Процесс приложения запущен", 1)
-                    prev_ticks, prev_t, prev_dev = ticks, now, dev
+                    prev = self.sample_process(pid, prev)
                     if time.monotonic() - last_meminfo > 10:
                         last_meminfo = time.monotonic()
                         self.meminfo()
                 else:
                     with self.lock:
                         self.gauges.set("lab4_app_up", "Процесс приложения запущен", 0)
-                    prev_ticks = None
+                    # CPU of a restarted process must not be computed against the old one;
+                    # the device-wide counters stay valid.
+                    prev = prev._replace(ticks=None) if prev else None
             except Exception as e:  # noqa: BLE001 — экспортер не должен падать из-за одного сбоя adb
                 print(f"resources: {e}", file=sys.stderr)
             self.stop.wait(2)
 
+    def sample_process(self, pid: str, prev: ProcSample | None) -> ProcSample:
+        raw = self.adb(
+            "shell", f"cat /proc/{pid}/stat; grep -E 'VmRSS|Threads' /proc/{pid}/status; head -1 /proc/stat", timeout=5
+        )
+        cur = parse_proc_sample(raw, time.monotonic())
+        with self.lock:
+            cpu = process_cpu_percent(prev, cur)
+            if cpu is not None:
+                self.gauges.set("lab4_app_cpu_percent", "CPU процесса приложения, % одного ядра", round(cpu, 2))
+                self.event("res", cpu_pct=round(cpu, 2), rss_mib=round(cur.rss_mib, 1))
+            device = device_cpu_percent(prev, cur)
+            if device is not None:
+                self.gauges.set("lab4_app_device_cpu_percent", "Загрузка CPU всего эмулятора, %", round(device, 2))
+            self.gauges.set("lab4_app_memory_rss_mib", "RSS процесса приложения, МБ", round(cur.rss_mib, 1))
+            self.gauges.set("lab4_app_threads", "Потоков в процессе приложения", cur.threads)
+            self.gauges.set("lab4_app_up", "Процесс приложения запущен", 1)
+        return cur
+
     def meminfo(self) -> None:
         out = self.adb("shell", "dumpsys", "meminfo", self.a.package, timeout=10)
         vals = {}
-        for key, pat in (("pss", r"TOTAL PSS:\s+(\d+)"), ("java", r"Java Heap:\s+(\d+)"), ("native", r"Native Heap:\s+(\d+)")):
+        for key, pat in (
+            ("pss", r"TOTAL PSS:\s+(\d+)"),
+            ("java", r"Java Heap:\s+(\d+)"),
+            ("native", r"Native Heap:\s+(\d+)"),
+        ):
             if m := re.search(pat, out):
                 vals[key] = int(m.group(1)) / 1024
         if not vals.get("pss") and (m := re.search(r"TOTAL\s+(\d+)", out)):
             vals["pss"] = int(m.group(1)) / 1024
         with self.lock:
             if "pss" in vals:
-                self.gauges.set("lab4_app_memory_pss_mib", "PSS процесса приложения, МиБ", round(vals["pss"], 1))
+                self.gauges.set("lab4_app_memory_pss_mib", "PSS процесса приложения, МБ", round(vals["pss"], 1))
             if "java" in vals:
-                self.gauges.set("lab4_app_memory_java_heap_mib", "Java heap приложения, МиБ", round(vals["java"], 1))
+                self.gauges.set("lab4_app_memory_java_heap_mib", "Java heap приложения, МБ", round(vals["java"], 1))
             if "native" in vals:
-                self.gauges.set("lab4_app_memory_native_heap_mib", "Native heap приложения, МиБ", round(vals["native"], 1))
+                self.gauges.set(
+                    "lab4_app_memory_native_heap_mib", "Native heap приложения, МБ", round(vals["native"], 1)
+                )
         self.event("mem", **{f"{k}_mib": round(v, 1) for k, v in vals.items()})
 
     # ------------------------------------------------------------------ уровень нагрузки k6
     def load_level_loop(self) -> None:
-        q = (f'topk(1, sum by (load_level)(rate(k6_http_reqs_total{{testid="{self.a.testid}",'
-             f'phase!~"setup|ramp-down"}}[10s])))')
+        q = (
+            f'topk(1, sum by (load_level)(rate(k6_http_reqs_total{{testid="{self.a.testid}",'
+            f'phase!~"setup|ramp-down"}}[10s])))'
+        )
         while not self.stop.is_set():
             try:
                 url = f"{self.a.prometheus}/api/v1/query?{urllib.parse.urlencode({'query': q})}"
@@ -226,8 +298,9 @@ class Exporter:
 
     def push(self) -> None:
         url = f"{self.a.pushgateway}/metrics/job/lab4_app/testid/{urllib.parse.quote(self.a.testid, safe='')}"
-        req = urllib.request.Request(url, data=self.render().encode(), method="PUT",
-                                     headers={"Content-Type": "text/plain; version=0.0.4"})
+        req = urllib.request.Request(
+            url, data=self.render().encode(), method="PUT", headers={"Content-Type": "text/plain; version=0.0.4"}
+        )
         urllib.request.urlopen(req, timeout=5).read()
 
     def push_loop(self) -> None:
@@ -271,6 +344,7 @@ def main() -> int:
     # (и по SIGINT при ручном запуске) — с финальной отправкой метрик.
     def _graceful(*_):
         raise KeyboardInterrupt
+
     signal.signal(signal.SIGTERM, _graceful)
     signal.signal(signal.SIGINT, _graceful)
 
@@ -288,10 +362,11 @@ def main() -> int:
         pass
     finally:
         ex.stop.set()
-        try:
+        with contextlib.suppress(Exception):  # final push is best effort
             ex.push()
-        except Exception:  # noqa: BLE001
-            pass
+        events, ex.events = ex.events, None
+        if events:
+            events.close()
     return 0
 
 

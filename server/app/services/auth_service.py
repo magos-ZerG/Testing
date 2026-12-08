@@ -1,6 +1,7 @@
 import logging
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import Any, TypeGuard
 
 from fastapi import HTTPException, status
 
@@ -56,12 +57,12 @@ MSG_INVALID_CURRENT_PASSWORD = "Invalid current password"
 
 def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _token_fingerprint(token: str) -> str:
@@ -80,7 +81,7 @@ def _locked() -> HTTPException:
 def password_expired(user, now: datetime | None = None) -> bool:
     if settings.auth_password_max_age_days <= 0:
         return False
-    changed_at = getattr(user, "password_changed_at", None) or getattr(user, "created_at")
+    changed_at = getattr(user, "password_changed_at", None) or user.created_at
     return _as_utc(changed_at) + timedelta(days=settings.auth_password_max_age_days) <= (now or _now())
 
 
@@ -108,7 +109,7 @@ class AuthService:
             user = self.users.create(email=email, password_hash=hash_password(payload.password))
         except RepositoryConflictError:
             logger.warning("Registration rejected: email already exists | email=%s", email)
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered") from None
 
         bind_user_context(user_id=str(user.id), user_email=str(user.email))
         logger.info("User registered | user_id=%s | email=%s", user.id, user.email)
@@ -161,56 +162,56 @@ class AuthService:
 
     # ------------------------------------------------------------------ login, step 2
     def verify_login_code(self, challenge_id: str, code: str, device_token: str | None = None) -> dict:
+        challenges = self._require_challenges()
         bind_extra_context(challenge_id=challenge_id)
         now = _now()
-        challenge = self._require_challenges().get_for_update(challenge_id)
+        challenge = challenges.get_for_update(challenge_id)
         if not self._challenge_active(challenge, PURPOSE_LOGIN_OTP, now):
-            self.challenges.release()
+            challenges.release()
             logger.warning("2FA rejected: unknown, used or expired challenge")
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_CODE_EXPIRED)
 
-        user = self.users.get_by_id(challenge.user_id)
+        user = self._user_of(challenge)
         bind_user_context(user_id=str(user.id), user_email=str(user.email))
         device = self._trusted_device(user, device_token)
         if device is None and user.locked_at is not None:
-            self.challenges.consume(challenge, now)
+            challenges.consume(challenge, now)
             logger.warning("2FA rejected: account is locked for unknown devices")
             raise _locked()
 
         if not one_time_secret_matches(challenge.id, code.strip(), challenge.code_hash):
-            attempts = self.challenges.register_failed_attempt(
+            attempts = challenges.register_failed_attempt(
                 challenge, max_attempts=settings.auth_otp_max_attempts, now=now
             )
-            logger.warning(
-                "2FA rejected: invalid code | attempt=%s/%s", attempts, settings.auth_otp_max_attempts
-            )
+            logger.warning("2FA rejected: invalid code | attempt=%s/%s", attempts, settings.auth_otp_max_attempts)
             self._register_failure(user, device, reason="invalid second factor code")
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_INVALID_CODE)
 
-        self.challenges.consume(challenge, now)
+        challenges.consume(challenge, now)
         logger.info("Second factor accepted")
         return self._complete_authentication(user, device=device, device_token=device_token)
 
     # ------------------------------------------------------------------ planned rotation
     def change_expired_password(self, raw_ticket: str, new_password: str) -> dict:
+        challenges = self._require_challenges()
         challenge_id, _, secret = raw_ticket.partition(".")
         now = _now()
-        challenge = self._require_challenges().get_for_update(challenge_id) if secret else None
+        challenge = challenges.get_for_update(challenge_id) if secret else None
         if not self._challenge_active(challenge, PURPOSE_PASSWORD_CHANGE, now) or not one_time_secret_matches(
             challenge.id, secret, challenge.code_hash
         ):
-            self.challenges.release()
+            challenges.release()
             logger.warning("Expired password change rejected: invalid ticket")
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_INVALID_CHANGE_TOKEN)
 
-        user = self.users.get_by_id(challenge.user_id)
+        user = self._user_of(challenge)
         bind_user_context(user_id=str(user.id), user_email=str(user.email))
         if verify_password(new_password, user.password_hash):
-            self.challenges.release()
+            challenges.release()
             logger.warning("Expired password change rejected: same password")
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MSG_SAME_PASSWORD)
 
-        self.challenges.consume(challenge, now)
+        challenges.consume(challenge, now)
         self._set_new_password(user, new_password, reason="planned rotation")
         return {"status": "password_changed"}
 
@@ -249,33 +250,31 @@ class AuthService:
         return {"status": "accepted"}
 
     def confirm_recovery(self, raw_email: str, code: str, new_password: str) -> dict:
+        challenges = self._require_challenges()
         email = normalize_email(raw_email)
         bind_extra_context(email=email)
         now = _now()
         user = self.users.get_by_email(email)
-        challenge = (
-            self._require_challenges().latest_active_for_update(user.id, PURPOSE_RECOVERY) if user else None
-        )
+        challenge = challenges.latest_active_for_update(user.id, PURPOSE_RECOVERY) if user else None
         if user is None or not self._challenge_active(challenge, PURPOSE_RECOVERY, now):
-            if self.challenges is not None:
-                self.challenges.release()
+            challenges.release()
             logger.warning("Recovery rejected: no active recovery code")
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MSG_INVALID_RECOVERY)
 
         bind_user_context(user_id=str(user.id), user_email=str(user.email))
         if not one_time_secret_matches(challenge.id, code.strip(), challenge.code_hash):
-            attempts = self.challenges.register_failed_attempt(
+            attempts = challenges.register_failed_attempt(
                 challenge, max_attempts=settings.auth_otp_max_attempts, now=now
             )
             logger.warning("Recovery rejected: invalid code | attempt=%s/%s", attempts, settings.auth_otp_max_attempts)
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MSG_INVALID_RECOVERY)
 
         if verify_password(new_password, user.password_hash):
-            self.challenges.release()  # the code stays valid: the user may retry with another password
+            challenges.release()  # the code stays valid: the user may retry with another password
             logger.warning("Recovery rejected: same password")
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MSG_SAME_PASSWORD)
 
-        self.challenges.consume(challenge, now)
+        challenges.consume(challenge, now)
         self.users.update_password(user.id, password_hash=hash_password(new_password), changed_at=now)
         self.users.unlock(user.id)
         revoked = self.refresh_tokens.revoke_all_for_user(user.id, now)
@@ -339,8 +338,15 @@ class AuthService:
             raise RuntimeError("AuthService was created without an AuthChallengeRepository")
         return self.challenges
 
+    def _user_of(self, challenge):
+        user = self.users.get_by_id(challenge.user_id)
+        if user is None:  # deleted while the code was still valid
+            logger.warning("Challenge belongs to a deleted user")
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_CODE_EXPIRED)
+        return user
+
     @staticmethod
-    def _challenge_active(challenge, purpose: str, now: datetime) -> bool:
+    def _challenge_active(challenge: Any | None, purpose: str, now: datetime) -> TypeGuard[Any]:
         return (
             challenge is not None
             and challenge.purpose == purpose
@@ -386,11 +392,14 @@ class AuthService:
             logger.warning("Authentication failure (lockout disabled) | reason=%s", reason)
             return
         now = _now()
-        if device is not None:
+        if device is not None and self.devices is not None:  # a device is only ever found through self.devices
             attempts, revoked = self.devices.register_failed_attempt(device.id, max_attempts=limit, now=now)
             logger.warning(
                 "Authentication failure on trusted device | reason=%s | device_id=%s | attempt=%s/%s",
-                reason, device.id, attempts, limit,
+                reason,
+                device.id,
+                attempts,
+                limit,
             )
             if revoked:
                 logger.warning("Trusted device revoked after %s failed attempts | device_id=%s", attempts, device.id)
@@ -463,7 +472,9 @@ class AuthService:
             logger.info("Trusted device used | device_id=%s", device.id)
             return device_token
         raw = secrets.token_urlsafe(32)
-        created = self.devices.create(user_id=user.id, token_hash=hash_refresh_token(raw), expires_at=expires_at, now=now)
+        created = self.devices.create(
+            user_id=user.id, token_hash=hash_refresh_token(raw), expires_at=expires_at, now=now
+        )
         logger.info("New trusted device registered | device_id=%s", created.id)
         return raw
 
@@ -488,4 +499,6 @@ class AuthService:
             self.mailer.send(to=str(to), subject=subject, body=body)
         except Exception:  # noqa: BLE001 - SMTP outage must not leak details to the client
             logger.exception("E-mail delivery failed | subject=%s", subject)
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="E-mail delivery failed")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="E-mail delivery failed"
+            ) from None

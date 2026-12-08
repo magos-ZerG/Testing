@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Discover single-test GitHub Actions matrices directly from this repository."""
+
 from __future__ import annotations
 
 import argparse
 import ast
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
 
@@ -55,10 +55,16 @@ def catalog() -> dict[str, list[dict[str, str]]]:
     data = ROOT / "mobile-app" / "data" / "src"
     result = {
         "unit_python": python_cases("unit", "unit_python"),
-        "unit_android": kotlin_cases(data / "test" / "java" / "com" / "z23u184" / "studymate" / "data" / "lab", "unit_android", "CreateTaskUseCase*Test.kt"),
+        "unit_android": kotlin_cases(
+            data / "test" / "java" / "com" / "z23u184" / "studymate" / "data" / "lab",
+            "unit_android",
+            "CreateTaskUseCase*Test.kt",
+        ),
         "integration": python_cases("integration", "integration"),
         "e2e": python_cases("e2e", "e2e"),
-        "device": kotlin_cases(data / "androidTest" / "java" / "com" / "z23u184" / "studymate" / "data", "device", "*Test.kt"),
+        "device": kotlin_cases(
+            data / "androidTest" / "java" / "com" / "z23u184" / "studymate" / "data", "device", "*Test.kt"
+        ),
     }
     for key, values in result.items():
         if not values:

@@ -1,17 +1,17 @@
 package com.z23u184.studymate.app.ui.topic.topiclist
 
-import com.z23u184.studymate.app.R
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.mapper.TopicUiMapper
 import com.z23u184.studymate.app.navigation.AppDestinations
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.util.UiText
-import com.z23u184.studymate.domain.model.UserMode
-import com.z23u184.studymate.domain.usecase.GetAuthorizedUserIdUseCase
+import com.z23u184.studymate.app.util.toUiText
 import com.z23u184.studymate.domain.model.TopicId
+import com.z23u184.studymate.domain.model.UserMode
 import com.z23u184.studymate.domain.usecase.DeleteTopicUseCase
+import com.z23u184.studymate.domain.usecase.GetAuthorizedUserIdUseCase
 import com.z23u184.studymate.domain.usecase.GetTopicsUseCase
 import com.z23u184.studymate.domain.usecase.GetUserModeUseCase
 import com.z23u184.studymate.domain.usecase.LogoutUseCase
@@ -38,7 +38,6 @@ class TopicListScreenViewModel(
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
-
     fun load() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
@@ -57,7 +56,7 @@ class TopicListScreenViewModel(
                 .onFailure {
                     _uiState.value = TopicListScreenUiState(
                         isLoading = false,
-                        errorMessage = it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.topics_load_failed),
+                        errorMessage = it.toUiText(R.string.topics_load_failed),
                         isLogoutInProgress = false,
                     )
                 }
@@ -83,7 +82,11 @@ class TopicListScreenViewModel(
                     }
                 }
                 .onFailure {
-                    _events.send(UiEvent.ShowSnackbar(it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.topic_delete_failed)))
+                    _events.send(
+                        UiEvent.ShowSnackbar(
+                            it.toUiText(R.string.topic_delete_failed)
+                        )
+                    )
                 }
         }
     }
@@ -103,7 +106,7 @@ class TopicListScreenViewModel(
                 _uiState.value = _uiState.value.copy(isLogoutInProgress = false)
                 _events.send(
                     UiEvent.ShowSnackbar(
-                        it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.logout_failed)
+                        it.toUiText(R.string.logout_failed)
                     )
                 )
             }

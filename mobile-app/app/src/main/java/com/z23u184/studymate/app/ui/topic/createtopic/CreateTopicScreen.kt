@@ -11,9 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.navigation.AppDestinations
 import com.z23u184.studymate.app.navigation.popBackStackOrNavigate
 import com.z23u184.studymate.app.ui.common.UiEvent
@@ -21,11 +23,8 @@ import com.z23u184.studymate.app.ui.common.component.MainInfoCard
 import com.z23u184.studymate.app.ui.common.component.PrimaryButton
 import com.z23u184.studymate.app.ui.common.component.StudyMateScaffold
 import com.z23u184.studymate.app.ui.topic.createtopic.component.*
-import org.koin.androidx.compose.koinViewModel
-
-import androidx.compose.ui.res.stringResource
-import com.z23u184.studymate.app.R
 import kotlinx.coroutines.launch
+import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun CreateTopicScreen(
@@ -50,7 +49,11 @@ fun CreateTopicScreen(
         }
     }
 
-    StudyMateScaffold(snackbarHostState = snackbarHostState, title = stringResource(R.string.create_topic_title), onBackClick = viewModel::onBackClick) { padding ->
+    StudyMateScaffold(
+        snackbarHostState = snackbarHostState,
+        title = stringResource(R.string.create_topic_title),
+        onBackClick = viewModel::onBackClick
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -61,7 +64,12 @@ fun CreateTopicScreen(
             MainInfoCard {
                 Text(stringResource(R.string.new_topic), style = MaterialTheme.typography.headlineSmall)
                 CreateTopicForm(state, viewModel::onTitleChanged)
-                PrimaryButton(stringResource(R.string.save), enabled = state.isSaveEnabled, loading = state.isLoading, onClick = viewModel::onSaveClick)
+                PrimaryButton(
+                    stringResource(R.string.save),
+                    enabled = state.isSaveEnabled,
+                    loading = state.isLoading,
+                    onClick = viewModel::onSaveClick
+                )
             }
         }
     }

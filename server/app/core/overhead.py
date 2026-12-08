@@ -10,6 +10,7 @@ What is measured directly (thread CPU time, time.thread_time, i.e. excluding wai
 Not separable this way (only visible in the A/B comparison): attribute setting inside
 instrumentation wrappers, context propagation, the CPU of the Docker log driver for stdout.
 """
+
 from __future__ import annotations
 
 import logging

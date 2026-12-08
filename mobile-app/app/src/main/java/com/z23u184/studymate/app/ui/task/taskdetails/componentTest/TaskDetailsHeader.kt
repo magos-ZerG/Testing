@@ -5,16 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
-import com.z23u184.studymate.app.ui.task.component.formatDeadline
-import kotlin.time.ExperimentalTime
-import kotlin.time.Instant
-import com.z23u184.studymate.app.ui.task.taskdetails.*
-
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.z23u184.studymate.app.R
+import com.z23u184.studymate.app.ui.task.component.formatDeadline
+import com.z23u184.studymate.app.ui.task.taskdetails.*
 import com.z23u184.studymate.app.util.titleResId
 import com.z23u184.studymate.domain.model.TaskStatus
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 @OptIn(ExperimentalTime::class)
 @Composable
 fun TaskDetailsHeader(

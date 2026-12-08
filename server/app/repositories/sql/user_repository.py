@@ -77,7 +77,14 @@ class SqlUserRepository:
     def delete_with_data(self, user_id: str) -> None:
         """Removes the user and everything owned by them (FK order: children first)."""
         for model in (
-            FlashcardBestResult, Attachment, TaskSolution, Task, Topic, RefreshToken, AuthChallenge, TrustedDevice
+            FlashcardBestResult,
+            Attachment,
+            TaskSolution,
+            Task,
+            Topic,
+            RefreshToken,
+            AuthChallenge,
+            TrustedDevice,
         ):
             self.db.execute(delete(model).where(model.user_id == user_id))
         self.db.execute(delete(User).where(User.id == user_id))

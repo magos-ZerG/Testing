@@ -19,7 +19,13 @@ fun EditSolutionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit_solution_title)) },
-        text = { OutlinedTextField(value = value, onValueChange = onValueChange, label = { Text(stringResource(R.string.solution)) }) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = { Text(stringResource(R.string.solution)) }
+            )
+        },
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

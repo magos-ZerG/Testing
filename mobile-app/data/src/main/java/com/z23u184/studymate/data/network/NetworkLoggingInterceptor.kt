@@ -6,6 +6,9 @@ import okhttp3.Response
 import java.io.IOException
 import kotlin.system.measureTimeMillis
 
+private const val HTTP_CLIENT_ERROR = 400
+private const val HTTP_SERVER_ERROR = 500
+
 class NetworkLoggingInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -27,9 +30,9 @@ class NetworkLoggingInterceptor : Interceptor {
         val completedResponse = response ?: error("Response is missing")
         val status = completedResponse.code
         val message = "HTTP response received: method=$method path=$path status=$status durationMs=$elapsedMs"
-        if (status >= 500) {
+        if (status >= HTTP_SERVER_ERROR) {
             StudyMateLogger.e(TAG, message)
-        } else if (status >= 400) {
+        } else if (status >= HTTP_CLIENT_ERROR) {
             StudyMateLogger.w(TAG, message)
         } else {
             StudyMateLogger.i(TAG, message)

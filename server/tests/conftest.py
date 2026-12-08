@@ -3,8 +3,9 @@
 No fixture overrides a production database URI. Running integration tests without
 LAB2_TEST_DATABASE_URL is deliberately an error, not a fallback to server/.env.
 """
+
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -69,4 +70,4 @@ def unique_id():
 
 @pytest.fixture
 def now_utc():
-    return lambda: datetime.now(timezone.utc)
+    return lambda: datetime.now(UTC)

@@ -12,10 +12,10 @@ import androidx.compose.ui.unit.dp
 import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.ui.task.component.DeadlinePickerField
 import com.z23u184.studymate.app.ui.task.component.TaskStatusSelector
+import com.z23u184.studymate.app.ui.task.taskdetails.*
 import com.z23u184.studymate.domain.model.TaskStatus
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
-import com.z23u184.studymate.app.ui.task.taskdetails.*
 
 @OptIn(ExperimentalTime::class)
 @Composable
@@ -36,8 +36,14 @@ fun EditTaskDialog(
         title = { Text(stringResource(R.string.edit_task_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = onTitleChange, label = { Text(stringResource(R.string.title)) })
-                OutlinedTextField(value = description, onValueChange = onDescriptionChange, label = { Text(stringResource(R.string.task_description)) })
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = onTitleChange,
+                    label = { Text(stringResource(R.string.title)) }
+                )
+                OutlinedTextField(value = description, onValueChange = onDescriptionChange, label = {
+                    Text(stringResource(R.string.task_description))
+                })
                 TaskStatusSelector(
                     selectedStatus = status,
                     onStatusSelected = onStatusChange,

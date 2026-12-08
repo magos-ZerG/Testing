@@ -12,7 +12,11 @@ interface SyncSessionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(session: SyncSessionEntity): Long
 
-    @Query("UPDATE sync_sessions SET finishedAtEpochMs = :finishedAtEpochMs, status = :status, pushedCount = :pushedCount, pulledCount = :pulledCount, failedCount = :failedCount, errorMessage = :errorMessage WHERE id = :id")
+    @Query(
+        "UPDATE sync_sessions SET finishedAtEpochMs = :finishedAtEpochMs, status = :status, " +
+            "pushedCount = :pushedCount, pulledCount = :pulledCount, failedCount = :failedCount, " +
+            "errorMessage = :errorMessage WHERE id = :id"
+    )
     suspend fun finishSession(
         id: Long,
         finishedAtEpochMs: Long,

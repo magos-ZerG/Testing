@@ -1,14 +1,14 @@
 package com.z23u184.studymate.data.repository
 
 import com.z23u184.studymate.data.datasource.local.AttachmentLocalDataSource
-import com.z23u184.studymate.data.db.StudyMateDatabase
-import com.z23u184.studymate.data.db.entity.EntitySyncState
-import com.z23u184.studymate.data.db.entity.SyncEntityType
-import com.z23u184.studymate.data.db.entity.SyncOperation
 import com.z23u184.studymate.data.datasource.local.SyncQueueLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TaskLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TaskSolutionLocalDataSource
+import com.z23u184.studymate.data.db.StudyMateDatabase
+import com.z23u184.studymate.data.db.entity.EntitySyncState
 import com.z23u184.studymate.data.db.entity.OwnerType
+import com.z23u184.studymate.data.db.entity.SyncEntityType
+import com.z23u184.studymate.data.db.entity.SyncOperation
 import com.z23u184.studymate.data.mapper.TaskEntityMapper
 import com.z23u184.studymate.data.mapper.toEpochMillisValue
 import com.z23u184.studymate.data.sync.queue.SyncQueuePlanner
@@ -30,14 +30,18 @@ class TaskRepositoryImpl(
         ?.takeIf { !it.isDeleted }
         ?.let(TaskEntityMapper::toDomain)
 
-    override suspend fun getByTopicId(topicId: TopicId): List<StudyTask> = taskLocalDataSource.getTasksByTopic(topicId.value)
+    override suspend fun getByTopicId(topicId: TopicId): List<StudyTask> = taskLocalDataSource.getTasksByTopic(
+        topicId.value
+    )
         .map(TaskEntityMapper::toDomain)
 
     override suspend fun save(task: StudyTask) {
         val existing = taskLocalDataSource.getTask(task.id.value)
         val operation = if (existing == null) SyncOperation.CREATE else SyncOperation.UPDATE
         inTransaction {
-            taskLocalDataSource.saveTask(TaskEntityMapper.fromDomain(task, remoteId = existing?.remoteId, syncState = EntitySyncState.DIRTY))
+            taskLocalDataSource.saveTask(
+                TaskEntityMapper.fromDomain(task, remoteId = existing?.remoteId, syncState = EntitySyncState.DIRTY)
+            )
             enqueueMutation(SyncEntityType.TASK, task.id.value, operation, task.updatedAt.toEpochMillisValue())
         }
     }

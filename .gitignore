@@ -14,6 +14,12 @@ lab5/reports/*
 !lab5/reports/.gitkeep
 lab6/reports/*
 !lab6/reports/.gitkeep
+# LR7
+.venv/
+lab7/reports/*
+!lab7/reports/.gitkeep
+.mypy_cache/
+.ruff_cache/
 # Temporary GitHub Pages working tree (publishes via Actions only)
 .pages-site/
 

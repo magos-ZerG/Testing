@@ -1,10 +1,10 @@
 import org.gradle.api.tasks.testing.Test
 import org.gradle.testing.jacoco.tasks.JacocoReport
 import org.w3c.dom.Element
+import org.xml.sax.InputSource
+import java.io.StringReader
 import java.math.RoundingMode
 import javax.xml.parsers.DocumentBuilderFactory
-import java.io.StringReader
-import org.xml.sax.InputSource
 
 plugins {
     alias(libs.plugins.android.library)
@@ -83,7 +83,6 @@ dependencies {
     testImplementation(platform("io.qameta.allure:allure-bom:2.35.5"))
     testImplementation("io.qameta.allure:allure-junit4")
     testImplementation(libs.kotlinx.coroutines.test)
-
 
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

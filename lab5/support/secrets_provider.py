@@ -9,6 +9,7 @@ Lookup order for a secret <name> (e.g. "admin_api_token"):
 The technical user's password is never stored anywhere: it is generated for every scenario
 and lives only in the memory of the test process until the user is deleted.
 """
+
 from __future__ import annotations
 
 import os

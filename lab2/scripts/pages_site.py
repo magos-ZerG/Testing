@@ -8,6 +8,7 @@ Usage:
 
 This intentionally uses only the Python standard library.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -71,9 +72,13 @@ def previous_history(site: Path) -> Path | None:
         runs = []
         for folder in archive_root.iterdir():
             parts = folder.name.split("-", 1)
-            if folder.is_dir() and len(parts) == 2 and all(x.isdecimal() for x in parts):
-                if (folder / "history" / "history-trend.json").is_file():
-                    runs.append((int(parts[0]), int(parts[1]), folder / "history"))
+            if (
+                folder.is_dir()
+                and len(parts) == 2
+                and all(x.isdecimal() for x in parts)
+                and (folder / "history" / "history-trend.json").is_file()
+            ):
+                runs.append((int(parts[0]), int(parts[1]), folder / "history"))
         if runs:
             runs.sort(reverse=True)
             return runs[0][2]
@@ -108,16 +113,19 @@ def prepare(site: Path, reports: Path) -> None:
     if not any(results.glob("*-result.json")) and not any(results.glob("*.xml")):
         failed = os.environ.get("LAB2_TEST_CONCLUSION", "failure") != "success"
         identifier = str(uuid.uuid4())
-        save_json(results / f"{identifier}-result.json", {
-            "uuid": identifier,
-            "historyId": "studymate-lab2-infrastructure",
-            "name": "CI infrastructure (tests not executed)",
-            "fullName": "StudyMate.CI.infrastructure",
-            "status": "broken" if failed else "skipped",
-            "statusDetails": {"message": "No test results artifact was produced."},
-            "stage": "finished",
-            "labels": [{"name": "suite", "value": "CI infrastructure"}],
-        })
+        save_json(
+            results / f"{identifier}-result.json",
+            {
+                "uuid": identifier,
+                "historyId": "studymate-lab2-infrastructure",
+                "name": "CI infrastructure (tests not executed)",
+                "fullName": "StudyMate.CI.infrastructure",
+                "status": "broken" if failed else "skipped",
+                "statusDetails": {"message": "No test results artifact was produced."},
+                "stage": "finished",
+                "labels": [{"name": "suite", "value": "CI infrastructure"}],
+            },
+        )
 
     run = run_key()
     root = base_url(os.environ["GITHUB_REPOSITORY"])
@@ -127,15 +135,18 @@ def prepare(site: Path, reports: Path) -> None:
     # Allure's buildOrder remains unique and trends can distinguish reruns.
     build_order = int(os.environ["GITHUB_RUN_ID"]) * 1000 + int(os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
-    save_json(results / "executor.json", {
-        "name": "GitHub Actions",
-        "type": "github",
-        "buildOrder": build_order,
-        "buildName": f"{run_name} #{run_number} (attempt {os.environ.get('GITHUB_RUN_ATTEMPT', '1')})",
-        "buildUrl": f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
-        "reportName": f"StudyMate Lab 2 · Run {run}",
-        "reportUrl": f"{root}runs/{run}/",
-    })
+    save_json(
+        results / "executor.json",
+        {
+            "name": "GitHub Actions",
+            "type": "github",
+            "buildOrder": build_order,
+            "buildName": f"{run_name} #{run_number} (attempt {os.environ.get('GITHUB_RUN_ATTEMPT', '1')})",
+            "buildUrl": f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+            "reportName": f"StudyMate Lab 2 · Run {run}",
+            "reportUrl": f"{root}runs/{run}/",
+        },
+    )
     print(f"Allure report URL: {root}")
 
 
@@ -153,8 +164,7 @@ def archive_index(site: Path, root: str) -> None:
         shutil.rmtree(folder)
     runs = runs[:MAX_ARCHIVED_RUNS]
     items = "\n".join(
-        f'<li><a href="{quote(folder.name)}/">Run {html.escape(folder.name)}</a></li>'
-        for _, _, folder in runs
+        f'<li><a href="{quote(folder.name)}/">Run {html.escape(folder.name)}</a></li>' for _, _, folder in runs
     )
     html_document = f'''<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -167,11 +177,10 @@ def archive_index(site: Path, root: str) -> None:
     (runs_dir / "index.html").write_text(html_document, encoding="utf-8")
 
 
-def finish(site: Path, reports: Path) -> None:
-    generated = reports / "allure-report"
+def _generated_history(generated: Path) -> tuple[Path, list]:
+    """The freshly generated report and its trend; refuses an empty/broken report."""
     if not (generated / "index.html").is_file():
         raise SystemExit("Allure was not generated: lab2/reports/allure-report/index.html missing")
-
     # Refuse to replace an existing Pages history with an empty/broken report.
     # This is important because the gh-pages action publishes an entire tree.
     output_history = generated / "history"
@@ -179,32 +188,39 @@ def finish(site: Path, reports: Path) -> None:
     missing = [filename for filename in required if not (output_history / filename).is_file()]
     if missing:
         raise SystemExit(f"Allure 2 report has no usable history: missing {missing}")
-
-    old_history = previous_history(site)
-    old_trend = load_trend(old_history) if old_history else []
     new_trend = load_trend(output_history)
-    new_orders = {entry.get("buildOrder") for entry in new_trend if isinstance(entry, dict)}
     if not new_trend:
         raise SystemExit("Allure 2 generated an empty history-trend.json; refusing to overwrite Pages")
-    if old_trend:
-        # Allure 2 keeps at most the latest 20 points. Even at capacity,
-        # at least one of the previous build orders must survive regeneration.
-        old_orders = {entry.get("buildOrder") for entry in old_trend if isinstance(entry, dict)}
-        if old_orders.isdisjoint(new_orders):
-            raise SystemExit("Allure 2 LOST the previous trend! Refusing to publish without history")
-        if len(new_trend) < min(20, len(old_trend) + 1):
-            raise SystemExit("Allure 2 history is shorter than expected; refusing to replace published history")
+    return output_history, new_trend
 
-    site.mkdir(parents=True, exist_ok=True)
-    run = run_key()
+
+def _build_orders(trend: list) -> set:
+    return {entry.get("buildOrder") for entry in trend if isinstance(entry, dict)}
+
+
+def _check_trend_kept(old_trend: list, new_trend: list) -> None:
+    """Allure 2 keeps at most the latest 20 points. Even at capacity,
+    at least one of the previous build orders must survive regeneration."""
+    if not old_trend:
+        return
+    if _build_orders(old_trend).isdisjoint(_build_orders(new_trend)):
+        raise SystemExit("Allure 2 LOST the previous trend! Refusing to publish without history")
+    if len(new_trend) < min(20, len(old_trend) + 1):
+        raise SystemExit("Allure 2 history is shorter than expected; refusing to replace published history")
+
+
+def _archive_run(site: Path, generated: Path, run: str) -> Path:
     runs_dir = site / "runs"
     runs_dir.mkdir(exist_ok=True)
     archive = runs_dir / run
     if archive.exists():
         shutil.rmtree(archive)
     shutil.copytree(generated, archive)
+    return archive
 
-    # Replace the 'latest' report in the site root without losing archives.
+
+def _replace_latest(site: Path, generated: Path) -> None:
+    """Replace the 'latest' report in the site root without losing archives."""
     for path in site.iterdir():
         if path.name in {"runs", ".nojekyll", "CNAME"}:
             continue
@@ -214,6 +230,19 @@ def finish(site: Path, reports: Path) -> None:
             path.unlink()
     shutil.copytree(generated, site, dirs_exist_ok=True)
     (site / ".nojekyll").touch()
+
+
+def finish(site: Path, reports: Path) -> None:
+    generated = reports / "allure-report"
+    _, new_trend = _generated_history(generated)
+    old_history = previous_history(site)
+    old_trend = load_trend(old_history) if old_history else []
+    _check_trend_kept(old_trend, new_trend)
+
+    site.mkdir(parents=True, exist_ok=True)
+    run = run_key()
+    archive = _archive_run(site, generated, run)
+    _replace_latest(site, generated)
     archive_index(site, base_url(os.environ["GITHUB_REPOSITORY"]))
     print(f"Allure 2: kept {len(new_trend)} trend entries; {len(old_trend)} from prior report")
     print(f"History saved to {site / 'history'} and {archive / 'history'}")

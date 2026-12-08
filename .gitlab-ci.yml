@@ -1,11 +1,46 @@
+# LR7: static analysis (stage lint) runs first; if it fails, no build or test job starts.
 # Build is a distinct CI stage. Each test job uses a fresh, isolated
 # PostgreSQL/FastAPI Compose project and uploads its own JUnit/Allure artifacts.
 stages:
+  - lint
   - build
   - unit
   - integration
   - e2e
   - test
+
+# ---------------------------------------------------------------- LR7
+# The same checks as the local pre-commit hook (.pre-commit-config.yaml):
+#   ruff (PEP 8, pyflakes, isort, bugbear, McCabe <= 10), ruff format, mypy,
+#   radon (cyclomatic complexity <= 10, Halstead metrics, maintainability index).
+lab7-static-analysis:
+  stage: lint
+  image: python:3.12-slim
+  variables:
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+    PRE_COMMIT_HOME: "$CI_PROJECT_DIR/.cache/pre-commit"
+  cache:
+    key: "$CI_PROJECT_PATH_SLUG-lab7-static-analysis"
+    paths:
+      - .cache/pip
+      - .cache/pre-commit
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git rsync > /dev/null
+    - python -m venv .venv
+    - .venv/bin/pip install -q -r server/requirements-dev.txt
+  script:
+    - .venv/bin/pre-commit run --all-files --show-diff-on-failure --color always
+  after_script:
+    # Reports are produced even when a check fails (they show what to fix).
+    - bash lab7/scripts/report.sh || true
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - lab7/reports/
+    reports:
+      codequality: lab7/reports/gl-code-quality-report.json
+      junit: lab7/reports/mypy-junit.xml
 
 .lab2-docker:
   image: docker:27-cli

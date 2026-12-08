@@ -18,13 +18,22 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrReplace(entity: TaskEntity)
 
-    @Query("UPDATE tasks SET isDeleted = 1, updatedAtEpochMs = :updatedAtEpochMs, syncState = :syncState WHERE id = :id")
-    suspend fun markDeleted(id: String, updatedAtEpochMs: Long, syncState: EntitySyncState = EntitySyncState.PENDING_DELETE)
+    @Query(
+        "UPDATE tasks SET isDeleted = 1, updatedAtEpochMs = :updatedAtEpochMs, syncState = :syncState WHERE id = :id"
+    )
+    suspend fun markDeleted(
+        id: String,
+        updatedAtEpochMs: Long,
+        syncState: EntitySyncState = EntitySyncState.PENDING_DELETE
+    )
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteHard(id: String)
 
-    @Query("UPDATE tasks SET remoteId = :remoteId, syncState = :syncState, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :id")
+    @Query(
+        "UPDATE tasks SET remoteId = :remoteId, syncState = :syncState, updatedAtEpochMs = :updatedAtEpochMs WHERE " +
+            "id = :id"
+    )
     suspend fun updateRemoteMetadata(id: String, remoteId: String?, syncState: EntitySyncState, updatedAtEpochMs: Long)
 
     @Query("DELETE FROM tasks")

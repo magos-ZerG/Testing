@@ -1,13 +1,12 @@
 package com.z23u184.studymate.app.ui.task.taskdetails
 
-import com.z23u184.studymate.app.R
-
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.mapper.SolutionUiMapper
 import com.z23u184.studymate.app.navigation.NavArguments
 import com.z23u184.studymate.app.ui.common.UiEvent
@@ -98,7 +97,7 @@ class TaskDetailsScreenViewModel(
                 .onFailure {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        errorMessage = it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.load_error),
+                        errorMessage = it.toUiText(R.string.load_error),
                     )
                 }
         }
@@ -243,7 +242,11 @@ class TaskDetailsScreenViewModel(
                 )
             }.onSuccess { _events.send(it) }
                 .onFailure {
-                    _events.send(UiEvent.ShowSnackbar(it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.attachment_open_failed)))
+                    _events.send(
+                        UiEvent.ShowSnackbar(
+                            it.toUiText(R.string.attachment_open_failed)
+                        )
+                    )
                 }
         }
     }
@@ -282,7 +285,11 @@ class TaskDetailsScreenViewModel(
                 }
             }.onFailure {
                 _uiState.value = _uiState.value.copy(isSaving = false)
-                _events.send(UiEvent.ShowSnackbar(it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.attachment_add_failed)))
+                _events.send(
+                    UiEvent.ShowSnackbar(
+                        it.toUiText(R.string.attachment_add_failed)
+                    )
+                )
             }
         }
     }

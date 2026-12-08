@@ -8,7 +8,13 @@ import com.z23u184.studymate.data.db.entity.SyncQueueStatus
 class SyncQueuePlanner(
     private val queueMutationMerger: QueueMutationMerger
 ) {
-    fun plan(existing: List<SyncQueueEntity>, entityType: SyncEntityType, entityId: String, operation: SyncOperation, nowEpochMs: Long): List<SyncQueueEntity> {
+    fun plan(
+        existing: List<SyncQueueEntity>,
+        entityType: SyncEntityType,
+        entityId: String,
+        operation: SyncOperation,
+        nowEpochMs: Long
+    ): List<SyncQueueEntity> {
         val decision = queueMutationMerger.merge(existing, operation)
         if (decision.dropIncoming && decision.enqueueOperation == null) {
             return emptyList()

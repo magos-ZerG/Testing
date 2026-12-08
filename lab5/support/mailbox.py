@@ -1,4 +1,5 @@
 """Second-factor channel under test: e-mail captured by Mailpit (SMTP sink with REST API)."""
+
 from __future__ import annotations
 
 import re

@@ -1,15 +1,15 @@
 package com.z23u184.studymate.app.ui.task.tasklist
 
-import com.z23u184.studymate.app.R
-
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.mapper.TaskUiMapper
 import com.z23u184.studymate.app.navigation.AppDestinations
 import com.z23u184.studymate.app.navigation.NavArguments
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.util.UiText
+import com.z23u184.studymate.app.util.toUiText
 import com.z23u184.studymate.domain.DomainResult
 import com.z23u184.studymate.domain.model.TaskId
 import com.z23u184.studymate.domain.model.TopicId
@@ -39,7 +39,6 @@ class TopicTaskListScreenViewModel(
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
-
     fun load() {
         if (topicId.isBlank()) {
             _uiState.value = _uiState.value.copy(
@@ -64,9 +63,12 @@ class TopicTaskListScreenViewModel(
                     tasks = tasks,
                 )
             }.onSuccess { _uiState.value = it }
-             .onFailure {
-                 _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.load_error))
-             }
+                .onFailure {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        errorMessage = it.toUiText(R.string.load_error),
+                    )
+                }
         }
     }
 
@@ -89,7 +91,11 @@ class TopicTaskListScreenViewModel(
                     }
                 }
                 .onFailure {
-                    _events.send(UiEvent.ShowSnackbar(it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.task_delete_failed)))
+                    _events.send(
+                        UiEvent.ShowSnackbar(
+                            it.toUiText(R.string.task_delete_failed)
+                        )
+                    )
                 }
         }
     }

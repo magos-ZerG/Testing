@@ -3,8 +3,9 @@
 Only users created through this API (is_technical=True) can be inspected, aged or deleted,
 so a leaked admin token cannot be used to delete or tamper with real student accounts.
 """
+
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 
@@ -35,7 +36,7 @@ class AdminService:
         self.devices = devices
 
     def view(self, user) -> dict:
-        count = self.devices.count_active_for_user(user.id, datetime.now(timezone.utc)) if self.devices else 0
+        count = self.devices.count_active_for_user(user.id, datetime.now(UTC)) if self.devices else 0
         return technical_user_view(user, count)
 
     def create_technical_user(self, email: str, password: str):
@@ -44,7 +45,7 @@ class AdminService:
                 email=normalize_email(email), password_hash=hash_password(password), is_technical=True
             )
         except RepositoryConflictError:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered") from None
         logger.info("Technical user created | user_id=%s", user.id)
         return user
 
@@ -56,7 +57,7 @@ class AdminService:
 
     def set_password_age(self, user_id: str, days: int):
         user = self.get_technical_user(user_id)
-        changed_at = datetime.now(timezone.utc) - timedelta(days=days)
+        changed_at = datetime.now(UTC) - timedelta(days=days)
         self.users.set_password_changed_at(user.id, changed_at)
         logger.info("Technical user password age set | user_id=%s | days=%s", user.id, days)
         return self.get_technical_user(user_id)

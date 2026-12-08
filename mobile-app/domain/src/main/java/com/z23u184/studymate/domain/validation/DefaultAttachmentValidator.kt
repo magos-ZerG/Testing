@@ -3,8 +3,10 @@ package com.z23u184.studymate.domain.validation
 import com.z23u184.studymate.domain.DomainError
 import com.z23u184.studymate.domain.DomainResult
 
+private const val DEFAULT_MAX_SIZE_BYTES = 25L * 1024L * 1024L // 25 MiB per file (the server accepts up to 50 MiB)
+
 class DefaultAttachmentValidator(
-    private val maxSizeBytes: Long = 25L * 1024L * 1024L,
+    private val maxSizeBytes: Long = DEFAULT_MAX_SIZE_BYTES,
     private val allowedMimeTypes: Set<String> = setOf(
         "image/jpeg",
         "image/png",

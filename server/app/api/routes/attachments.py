@@ -28,10 +28,14 @@ async def upload_attachment(
     bind_extra_context(attachment_id=attachment_id, filename=file.filename, content_type=file.content_type)
     attachment = attachments.get_attachment(attachment_id)
     if attachment is None or attachment.user_id != current_user.id:
-        logger.warning("Upload rejected: attachment not found | attachment_id=%s | user_id=%s", attachment_id, current_user.id)
+        logger.warning(
+            "Upload rejected: attachment not found | attachment_id=%s | user_id=%s", attachment_id, current_user.id
+        )
         raise HTTPException(status_code=404, detail="Attachment not found")
     if attachment.is_deleted:
-        logger.warning("Upload rejected: deleted attachment | attachment_id=%s | user_id=%s", attachment_id, current_user.id)
+        logger.warning(
+            "Upload rejected: deleted attachment | attachment_id=%s | user_id=%s", attachment_id, current_user.id
+        )
         raise HTTPException(status_code=409, detail="Deleted attachment cannot be uploaded")
 
     bind_extra_context(owner_task_id=attachment.owner_task_id, owner_type=attachment.owner_type)
@@ -41,14 +45,21 @@ async def upload_attachment(
         try:
             if int(content_length) > settings.max_upload_size_bytes:
                 logger.warning(
-                    "Upload rejected: content-length too large | attachment_id=%s | content_length=%s | max_size_bytes=%s",
+                    "Upload rejected: content-length too large"
+                    " | attachment_id=%s | content_length=%s | max_size_bytes=%s",
                     attachment_id,
                     content_length,
                     settings.max_upload_size_bytes,
                 )
-                raise HTTPException(status_code=413, detail=f"File too large. Maximum size is {settings.max_upload_size_bytes} bytes")
+                raise HTTPException(
+                    status_code=413, detail=f"File too large. Maximum size is {settings.max_upload_size_bytes} bytes"
+                )
         except ValueError:
-            logger.warning("Upload request has invalid content-length | attachment_id=%s | content_length=%s", attachment_id, content_length)
+            logger.warning(
+                "Upload request has invalid content-length | attachment_id=%s | content_length=%s",
+                attachment_id,
+                content_length,
+            )
 
     remote_file_id, storage_key, size = await save_uploaded_file(attachment_id, file)
 
@@ -64,11 +75,22 @@ async def upload_attachment(
     except Exception:
         attachments.rollback()
         (Path(settings.file_storage_dir) / storage_key).unlink(missing_ok=True)
-        logger.exception("Attachment DB update failed after file save | attachment_id=%s | storage_key=%s", attachment_id, storage_key)
+        logger.exception(
+            "Attachment DB update failed after file save | attachment_id=%s | storage_key=%s",
+            attachment_id,
+            storage_key,
+        )
         raise
 
-    bind_extra_context(remote_file_id=attachment.remote_file_id, storage_key=attachment.storage_key, size_bytes=attachment.size_bytes)
-    logger.info("Attachment uploaded | attachment_id=%s | user_id=%s | size_bytes=%s", attachment.id, current_user.id, attachment.size_bytes)
+    bind_extra_context(
+        remote_file_id=attachment.remote_file_id, storage_key=attachment.storage_key, size_bytes=attachment.size_bytes
+    )
+    logger.info(
+        "Attachment uploaded | attachment_id=%s | user_id=%s | size_bytes=%s",
+        attachment.id,
+        current_user.id,
+        attachment.size_bytes,
+    )
 
     return {
         "id": attachment.id,
@@ -88,8 +110,17 @@ def download_attachment(
 ):
     bind_extra_context(attachment_id=attachment_id)
     attachment = attachments.get_attachment(attachment_id)
-    if attachment is None or attachment.user_id != current_user.id or attachment.is_deleted or not attachment.storage_key:
-        logger.warning("Download rejected: attachment file not found | attachment_id=%s | user_id=%s", attachment_id, current_user.id)
+    if (
+        attachment is None
+        or attachment.user_id != current_user.id
+        or attachment.is_deleted
+        or not attachment.storage_key
+    ):
+        logger.warning(
+            "Download rejected: attachment file not found | attachment_id=%s | user_id=%s",
+            attachment_id,
+            current_user.id,
+        )
         raise HTTPException(status_code=404, detail="Attachment file not found")
 
     bind_extra_context(
@@ -99,5 +130,12 @@ def download_attachment(
         remote_file_id=attachment.remote_file_id,
     )
     path = resolve_download_path(str(attachment.storage_key))
-    logger.info("Attachment download started | attachment_id=%s | user_id=%s | storage_key=%s", attachment.id, current_user.id, attachment.storage_key)
-    return FileResponse(path=path, filename=str(attachment.file_name), media_type=attachment.mime_type or "application/octet-stream")
+    logger.info(
+        "Attachment download started | attachment_id=%s | user_id=%s | storage_key=%s",
+        attachment.id,
+        current_user.id,
+        attachment.storage_key,
+    )
+    return FileResponse(
+        path=path, filename=str(attachment.file_name), media_type=attachment.mime_type or "application/octet-stream"
+    )

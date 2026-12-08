@@ -1,21 +1,6 @@
 package com.z23u184.studymate.data.sync
 
 import androidx.room.withTransaction
-import com.z23u184.studymate.data.db.StudyMateDatabase
-import com.z23u184.studymate.data.db.entity.AttachmentEntity
-import com.z23u184.studymate.data.db.entity.FlashcardBestResultEntity
-import com.z23u184.studymate.data.db.entity.EntitySyncState
-import com.z23u184.studymate.data.db.entity.OwnerType
-import com.z23u184.studymate.data.db.entity.SyncEntityType
-import com.z23u184.studymate.data.db.entity.SyncOperation
-import com.z23u184.studymate.data.db.entity.SyncQueueEntity
-import com.z23u184.studymate.data.db.entity.SyncQueueStatus
-import com.z23u184.studymate.data.db.entity.SyncSessionEntity
-import com.z23u184.studymate.data.db.entity.SyncSessionStatus
-import com.z23u184.studymate.data.db.entity.SyncTrigger
-import com.z23u184.studymate.data.db.entity.TaskEntity
-import com.z23u184.studymate.data.db.entity.TaskSolutionEntity
-import com.z23u184.studymate.data.db.entity.TopicEntity
 import com.z23u184.studymate.data.datasource.local.AttachmentLocalDataSource
 import com.z23u184.studymate.data.datasource.local.FlashcardBestResultLocalDataSource
 import com.z23u184.studymate.data.datasource.local.SyncQueueLocalDataSource
@@ -23,6 +8,20 @@ import com.z23u184.studymate.data.datasource.local.SyncSessionLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TaskLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TaskSolutionLocalDataSource
 import com.z23u184.studymate.data.datasource.local.TopicLocalDataSource
+import com.z23u184.studymate.data.db.StudyMateDatabase
+import com.z23u184.studymate.data.db.entity.AttachmentEntity
+import com.z23u184.studymate.data.db.entity.EntitySyncState
+import com.z23u184.studymate.data.db.entity.FlashcardBestResultEntity
+import com.z23u184.studymate.data.db.entity.OwnerType
+import com.z23u184.studymate.data.db.entity.SyncEntityType
+import com.z23u184.studymate.data.db.entity.SyncOperation
+import com.z23u184.studymate.data.db.entity.SyncQueueEntity
+import com.z23u184.studymate.data.db.entity.SyncQueueStatus
+import com.z23u184.studymate.data.db.entity.SyncSessionEntity
+import com.z23u184.studymate.data.db.entity.SyncTrigger
+import com.z23u184.studymate.data.db.entity.TaskEntity
+import com.z23u184.studymate.data.db.entity.TaskSolutionEntity
+import com.z23u184.studymate.data.db.entity.TopicEntity
 import com.z23u184.studymate.data.network.dto.InitialSyncRequestDto
 import com.z23u184.studymate.data.network.dto.PullChangesResponseDto
 import com.z23u184.studymate.data.network.dto.PushChangesRequestDto
@@ -41,8 +40,8 @@ import com.z23u184.studymate.data.session.SessionLocalDataSource
 import com.z23u184.studymate.data.sync.merge.MergeWinner
 import com.z23u184.studymate.data.sync.merge.SyncConflictResolver
 import com.z23u184.studymate.data.sync.remote.SyncRemoteDataSource
-import com.z23u184.studymate.domain.model.AttachmentUploadState
 import com.z23u184.studymate.domain.logging.StudyMateLogger
+import com.z23u184.studymate.domain.model.AttachmentUploadState
 import java.io.File
 import java.time.Instant
 import java.time.format.DateTimeParseException
@@ -82,29 +81,17 @@ class StudyDataSyncCoordinator(
                 )
             }
 
-            syncSessionLocalDataSource.finishSession(
-                id = sessionId,
-                finishedAtEpochMs = System.currentTimeMillis(),
-                status = if (result.failedCount > 0) SyncSessionStatus.PARTIAL else SyncSessionStatus.SUCCESS,
-                pushedCount = result.pushedCount,
-                pulledCount = result.pulledCount,
-                failedCount = result.failedCount,
-                errorMessage = null,
-            )
+            syncSessionLocalDataSource.finishCompleted(sessionId, result, System.currentTimeMillis())
 
-            StudyMateLogger.i(TAG, "Sync finished trigger=$trigger pushed=${result.pushedCount} pulled=${result.pulledCount} failed=${result.failedCount} hadChanges=${result.hadChanges}")
+            StudyMateLogger.i(
+                TAG,
+                "Sync finished trigger=$trigger pushed=${result.pushedCount} pulled=${result.pulledCount} " +
+                    "failed=${result.failedCount} hadChanges=${result.hadChanges}"
+            )
             result
         }.getOrElse { error ->
             StudyMateLogger.e(TAG, "Sync failed trigger=$trigger", error)
-            syncSessionLocalDataSource.finishSession(
-                id = sessionId,
-                finishedAtEpochMs = System.currentTimeMillis(),
-                status = SyncSessionStatus.FAILED,
-                pushedCount = 0,
-                pulledCount = 0,
-                failedCount = 1,
-                errorMessage = error.message,
-            )
+            syncSessionLocalDataSource.finishFailed(sessionId, error.message, System.currentTimeMillis())
             SyncResult(0, 0, 1, false)
         }
     }
@@ -132,11 +119,11 @@ class StudyDataSyncCoordinator(
 
         val pushed =
             response.push.topics.size +
-                    response.push.tasks.size +
-                    response.push.solutions.size +
-                    response.push.attachmentsMetadata.size +
-                    response.push.flashcardBestResults.size +
-                    uploaded
+                response.push.tasks.size +
+                response.push.solutions.size +
+                response.push.attachmentsMetadata.size +
+                response.push.flashcardBestResults.size +
+                uploaded
 
         return SyncResult(
             pushedCount = pushed,
@@ -152,7 +139,11 @@ class StudyDataSyncCoordinator(
         StudyMateLogger.d(TAG, "Processable sync queue items=${processable.size}")
         var pushed = 0
         processable.forEach { item ->
-            StudyMateLogger.d(TAG, "Pushing item id=${item.id} entityType=${item.entityType} entityId=${item.entityId} operation=${item.operation} attempt=${item.attemptCount}")
+            StudyMateLogger.d(
+                TAG,
+                "Pushing item id=${item.id} entityType=${item.entityType} entityId=${item.entityId} " +
+                    "operation=${item.operation} attempt=${item.attemptCount}"
+            )
             syncQueueLocalDataSource.markProcessing(item.id, now)
             runCatching { tryPushItem(item) }
                 .onSuccess { changed ->
@@ -162,29 +153,19 @@ class StudyDataSyncCoordinator(
                         pushed++
                     } else {
                         StudyMateLogger.w(TAG, "Push did not complete itemId=${item.id} entityType=${item.entityType}")
-                        val attemptCount = item.attemptCount + 1
-                        val backoffMs = 1_000L * (1 shl attemptCount.coerceAtMost(6))
-                        syncQueueLocalDataSource.markFailed(
-                            id = item.id,
-                            status = SyncQueueStatus.FAILED,
-                            error = "Push did not complete",
-                            attemptCount = attemptCount,
-                            nextRetryAtEpochMs = System.currentTimeMillis() + backoffMs,
-                            nowEpochMs = System.currentTimeMillis(),
+                        syncQueueLocalDataSource.markPushFailed(
+                            item,
+                            "Push did not complete",
+                            System.currentTimeMillis()
                         )
                     }
                 }
                 .onFailure { error ->
                     StudyMateLogger.w(TAG, "Push failed itemId=${item.id} entityType=${item.entityType}", error)
-                    val attemptCount = item.attemptCount + 1
-                    val backoffMs = 1_000L * (1 shl attemptCount.coerceAtMost(6))
-                    syncQueueLocalDataSource.markFailed(
-                        id = item.id,
-                        status = SyncQueueStatus.FAILED,
-                        error = error.message ?: "Push failed",
-                        attemptCount = attemptCount,
-                        nextRetryAtEpochMs = System.currentTimeMillis() + backoffMs,
-                        nowEpochMs = System.currentTimeMillis(),
+                    syncQueueLocalDataSource.markPushFailed(
+                        item,
+                        error.message ?: "Push failed",
+                        System.currentTimeMillis()
                     )
                 }
         }
@@ -222,7 +203,9 @@ class StudyDataSyncCoordinator(
 
     private suspend fun pushTopic(item: SyncQueueEntity): Boolean {
         val entity = topicLocalDataSource.getTopic(item.entityId) ?: return true
-        val response = syncRemoteDataSource.pushChanges(PushChangesRequestDto(topics = listOf(entity.toPushDto(item.operation))))
+        val response = syncRemoteDataSource.pushChanges(
+            PushChangesRequestDto(topics = listOf(entity.toPushDto(item.operation)))
+        )
         val result = response.topics.firstOrNull() ?: return false
         database.topicDao().updateRemoteMetadata(
             id = entity.id,
@@ -235,7 +218,9 @@ class StudyDataSyncCoordinator(
 
     private suspend fun pushTask(item: SyncQueueEntity): Boolean {
         val entity = taskLocalDataSource.getTask(item.entityId) ?: return true
-        val response = syncRemoteDataSource.pushChanges(PushChangesRequestDto(tasks = listOf(entity.toPushDto(item.operation))))
+        val response = syncRemoteDataSource.pushChanges(
+            PushChangesRequestDto(tasks = listOf(entity.toPushDto(item.operation)))
+        )
         val result = response.tasks.firstOrNull() ?: return false
         database.taskDao().updateRemoteMetadata(
             id = entity.id,
@@ -248,7 +233,9 @@ class StudyDataSyncCoordinator(
 
     private suspend fun pushSolution(item: SyncQueueEntity): Boolean {
         val entity = taskSolutionLocalDataSource.getById(item.entityId) ?: return true
-        val response = syncRemoteDataSource.pushChanges(PushChangesRequestDto(solutions = listOf(entity.toPushDto(item.operation))))
+        val response = syncRemoteDataSource.pushChanges(
+            PushChangesRequestDto(solutions = listOf(entity.toPushDto(item.operation)))
+        )
         val result = response.solutions.firstOrNull() ?: return false
         database.taskSolutionDao().updateRemoteMetadata(
             id = entity.id,
@@ -280,11 +267,18 @@ class StudyDataSyncCoordinator(
             updatedAtEpochMs = metadataUpdatedAt,
         )
 
-        return if (entity.localPath.isNullOrBlank() || entity.uploadState == AttachmentUploadState.NOT_REQUIRED || entity.uploadState == AttachmentUploadState.UPLOADED) {
+        val noUploadNeeded = entity.localPath.isNullOrBlank() ||
+            entity.uploadState == AttachmentUploadState.NOT_REQUIRED ||
+            entity.uploadState == AttachmentUploadState.UPLOADED
+        return if (noUploadNeeded) {
             true
         } else {
             uploadAttachmentFileIfNeeded(
-                entity.copy(remoteId = result.remoteId, updatedAtEpochMs = metadataUpdatedAt, syncState = EntitySyncState.SYNCED),
+                entity.copy(
+                    remoteId = result.remoteId,
+                    updatedAtEpochMs = metadataUpdatedAt,
+                    syncState = EntitySyncState.SYNCED
+                ),
                 result.remoteId,
             )
         }
@@ -311,18 +305,33 @@ class StudyDataSyncCoordinator(
         if (entity.uploadState == AttachmentUploadState.NOT_REQUIRED) return true
         if (localPath.isNullOrBlank()) {
             StudyMateLogger.w(TAG, "Attachment upload failed: local path is missing attachmentId=${entity.id}")
-            attachmentLocalDataSource.updateUploadState(entity.id, AttachmentUploadState.FAILED, System.currentTimeMillis())
-            throw IllegalStateException("Attachment file path is missing for ${entity.id}")
+            attachmentLocalDataSource.updateUploadState(
+                entity.id,
+                AttachmentUploadState.FAILED,
+                System.currentTimeMillis()
+            )
+            error("Attachment file path is missing for ${entity.id}")
         }
 
         val file = File(localPath)
         if (!file.exists() || !file.isFile) {
-            StudyMateLogger.w(TAG, "Attachment upload failed: file is missing attachmentId=${entity.id} path=$localPath")
-            attachmentLocalDataSource.updateUploadState(entity.id, AttachmentUploadState.FAILED, System.currentTimeMillis())
-            throw IllegalStateException("Attachment file is missing for ${entity.id}")
+            StudyMateLogger.w(
+                TAG,
+                "Attachment upload failed: file is missing attachmentId=${entity.id} path=$localPath"
+            )
+            attachmentLocalDataSource.updateUploadState(
+                entity.id,
+                AttachmentUploadState.FAILED,
+                System.currentTimeMillis()
+            )
+            error("Attachment file is missing for ${entity.id}")
         }
 
-        attachmentLocalDataSource.updateUploadState(entity.id, AttachmentUploadState.UPLOADING, System.currentTimeMillis())
+        attachmentLocalDataSource.updateUploadState(
+            entity.id,
+            AttachmentUploadState.UPLOADING,
+            System.currentTimeMillis()
+        )
         val uploadResponse = syncRemoteDataSource.uploadAttachment(
             attachmentId = remoteAttachmentId,
             file = file,
@@ -349,48 +358,39 @@ class StudyDataSyncCoordinator(
     private suspend fun applyPullResponse(remote: PullChangesResponseDto): Int {
         var pulledCount = 0
         database.withTransaction {
-            remote.topics.forEach { remoteTopic ->
-                val mapped = remoteTopic.toEntity()
-                val local = topicLocalDataSource.getTopic(mapped.id)
-                if (syncConflictResolver.chooseTopic(local, mapped) == MergeWinner.REMOTE) {
-                    topicLocalDataSource.saveTopic(mapped)
-                    pulledCount++
-                }
-            }
-            remote.tasks.forEach { remoteTask ->
-                val mapped = remoteTask.toEntity()
-                val local = taskLocalDataSource.getTask(mapped.id)
-                if (syncConflictResolver.chooseTask(local, mapped) == MergeWinner.REMOTE) {
-                    taskLocalDataSource.saveTask(mapped)
-                    pulledCount++
-                }
-            }
-            remote.solutions.forEach { remoteSolution ->
-                val mapped = remoteSolution.toEntity()
-                val local = taskSolutionLocalDataSource.getById(mapped.id)
-                if (syncConflictResolver.chooseSolution(local, mapped) == MergeWinner.REMOTE) {
-                    taskSolutionLocalDataSource.save(mapped)
-                    pulledCount++
-                }
-            }
-            remote.attachmentsMetadata.forEach { remoteAttachment ->
-                val mapped = remoteAttachment.toEntity()
-                val local = attachmentLocalDataSource.getById(mapped.id)
-                if (syncConflictResolver.chooseAttachment(local, mapped) == MergeWinner.REMOTE) {
-                    attachmentLocalDataSource.save(mapped)
-                    pulledCount++
-                }
-            }
-            remote.flashcardBestResults.forEach { remoteResult ->
-                val mapped = remoteResult.toEntity()
-                val local = flashcardBestResultLocalDataSource.getByTopicId(mapped.topicId)
-                    ?: flashcardBestResultLocalDataSource.getById(mapped.id)
-                if (syncConflictResolver.chooseFlashcardBestResult(local, mapped) == MergeWinner.REMOTE) {
-                    flashcardBestResultLocalDataSource.save(mapped)
-                    pulledCount++
-                }
-            }
-
+            pulledCount += mergeRemote(
+                remote.topics.map { it.toEntity() },
+                load = { topicLocalDataSource.getTopic(it.id) },
+                choose = syncConflictResolver::chooseTopic,
+                save = { topicLocalDataSource.saveTopic(it) },
+            )
+            pulledCount += mergeRemote(
+                remote.tasks.map { it.toEntity() },
+                load = { taskLocalDataSource.getTask(it.id) },
+                choose = syncConflictResolver::chooseTask,
+                save = { taskLocalDataSource.saveTask(it) },
+            )
+            pulledCount += mergeRemote(
+                remote.solutions.map { it.toEntity() },
+                load = { taskSolutionLocalDataSource.getById(it.id) },
+                choose = syncConflictResolver::chooseSolution,
+                save = { taskSolutionLocalDataSource.save(it) },
+            )
+            pulledCount += mergeRemote(
+                remote.attachmentsMetadata.map { it.toEntity() },
+                load = { attachmentLocalDataSource.getById(it.id) },
+                choose = syncConflictResolver::chooseAttachment,
+                save = { attachmentLocalDataSource.save(it) },
+            )
+            pulledCount += mergeRemote(
+                remote.flashcardBestResults.map { it.toEntity() },
+                load = {
+                    flashcardBestResultLocalDataSource.getByTopicId(it.topicId)
+                        ?: flashcardBestResultLocalDataSource.getById(it.id)
+                },
+                choose = syncConflictResolver::chooseFlashcardBestResult,
+                save = { flashcardBestResultLocalDataSource.save(it) },
+            )
             sessionLocalDataSource.setLastSyncAtEpochMs(
                 remote.nextSince.toEpochMillisSafe()
             )
@@ -399,24 +399,47 @@ class StudyDataSyncCoordinator(
         return pulledCount
     }
 
-    private suspend fun buildPendingPushRequest(items: List<SyncQueueEntity>): PushChangesRequestDto {
-        val topics = mutableListOf<RemoteTopicPushDto>()
-        val tasks = mutableListOf<RemoteTaskPushDto>()
-        val solutions = mutableListOf<RemoteTaskSolutionPushDto>()
-        val attachments = mutableListOf<RemoteAttachmentPushDto>()
-        val flashcardBestResults = mutableListOf<RemoteFlashcardBestResultPushDto>()
-
-        items.forEach { item ->
-            when (item.entityType) {
-                SyncEntityType.TOPIC -> topicLocalDataSource.getTopic(item.entityId)?.let { topics += it.toPushDto(item.operation) }
-                SyncEntityType.TASK -> taskLocalDataSource.getTask(item.entityId)?.let { tasks += it.toPushDto(item.operation) }
-                SyncEntityType.TASK_SOLUTION -> taskSolutionLocalDataSource.getById(item.entityId)?.let { solutions += it.toPushDto(item.operation) }
-                SyncEntityType.ATTACHMENT -> attachmentLocalDataSource.getById(item.entityId)?.let { attachments += it.toPushDto(item.operation) }
-                SyncEntityType.FLASHCARD_BEST_RESULT -> flashcardBestResultLocalDataSource.getById(item.entityId)?.let { flashcardBestResults += it.toPushDto(item.operation) }
+    /** Saves every remote entity that wins the conflict against its local copy; returns how many were saved. */
+    private suspend fun <E> mergeRemote(
+        remoteEntities: List<E>,
+        load: suspend (E) -> E?,
+        choose: (E?, E) -> MergeWinner,
+        save: suspend (E) -> Unit,
+    ): Int {
+        var saved = 0
+        for (remoteEntity in remoteEntities) {
+            if (choose(load(remoteEntity), remoteEntity) == MergeWinner.REMOTE) {
+                save(remoteEntity)
+                saved++
             }
         }
+        return saved
+    }
 
-        return PushChangesRequestDto(topics = topics, tasks = tasks, solutions = solutions, attachmentsMetadata = attachments, flashcardBestResults = flashcardBestResults)
+    private suspend fun buildPendingPushRequest(items: List<SyncQueueEntity>): PushChangesRequestDto {
+        val byType = items.groupBy { it.entityType }
+
+        // The queue order is kept inside every entity type.
+        suspend fun <E, D> collect(
+            type: SyncEntityType,
+            load: suspend (String) -> E?,
+            toDto: E.(SyncOperation) -> D,
+        ): List<D> = byType[type].orEmpty().mapNotNull { item -> load(item.entityId)?.toDto(item.operation) }
+
+        return PushChangesRequestDto(
+            topics = collect(SyncEntityType.TOPIC, { topicLocalDataSource.getTopic(it) }) { toPushDto(it) },
+            tasks = collect(SyncEntityType.TASK, { taskLocalDataSource.getTask(it) }) { toPushDto(it) },
+            solutions = collect(SyncEntityType.TASK_SOLUTION, { taskSolutionLocalDataSource.getById(it) }) {
+                toPushDto(it)
+            },
+            attachmentsMetadata = collect(SyncEntityType.ATTACHMENT, { attachmentLocalDataSource.getById(it) }) {
+                toPushDto(it)
+            },
+            flashcardBestResults = collect(
+                SyncEntityType.FLASHCARD_BEST_RESULT,
+                { flashcardBestResultLocalDataSource.getById(it) },
+            ) { toPushDto(it) },
+        )
     }
 
     private suspend fun applyPushResults(results: List<PushResultItemDto>, entityType: SyncEntityType) {
@@ -424,12 +447,27 @@ class StudyDataSyncCoordinator(
         StudyMateLogger.d(TAG, "Applying push results entityType=$entityType count=${results.size}")
         results.forEach { result ->
             when (entityType) {
-                SyncEntityType.TOPIC -> database.topicDao().updateRemoteMetadata(result.clientId, result.remoteId, EntitySyncState.SYNCED, result.serverUpdatedAt.toEpochMillisSafe(now))
-                SyncEntityType.TASK -> database.taskDao().updateRemoteMetadata(result.clientId, result.remoteId, EntitySyncState.SYNCED, result.serverUpdatedAt.toEpochMillisSafe(now))
+                SyncEntityType.TOPIC -> database.topicDao().updateRemoteMetadata(
+                    result.clientId,
+                    result.remoteId,
+                    EntitySyncState.SYNCED,
+                    result.serverUpdatedAt.toEpochMillisSafe(now)
+                )
+                SyncEntityType.TASK -> database.taskDao().updateRemoteMetadata(
+                    result.clientId,
+                    result.remoteId,
+                    EntitySyncState.SYNCED,
+                    result.serverUpdatedAt.toEpochMillisSafe(now)
+                )
                 SyncEntityType.TASK_SOLUTION -> {
                     val solution = taskSolutionLocalDataSource.getById(result.clientId)
                     if (solution != null) {
-                        database.taskSolutionDao().updateRemoteMetadata(solution.id, result.remoteId, EntitySyncState.SYNCED, result.serverUpdatedAt.toEpochMillisSafe(now))
+                        database.taskSolutionDao().updateRemoteMetadata(
+                            solution.id,
+                            result.remoteId,
+                            EntitySyncState.SYNCED,
+                            result.serverUpdatedAt.toEpochMillisSafe(now)
+                        )
                     }
                 }
                 SyncEntityType.ATTACHMENT -> {
@@ -590,7 +628,9 @@ private fun AttachmentUploadState.toServerUploadState(): String? = when (this) {
     AttachmentUploadState.FAILED -> "FAILED"
 }
 
-private fun String?.toLocalUploadState(default: AttachmentUploadState = AttachmentUploadState.NOT_REQUIRED): AttachmentUploadState {
+private fun String?.toLocalUploadState(
+    default: AttachmentUploadState = AttachmentUploadState.NOT_REQUIRED,
+): AttachmentUploadState {
     return when (this) {
         null -> default
         "PENDING" -> AttachmentUploadState.PENDING_UPLOAD
@@ -608,3 +648,11 @@ private fun Long.toIsoString(): String = Instant.ofEpochMilli(this).toString()
 private fun Long?.toIsoString(): String? = this?.let { Instant.ofEpochMilli(it).toString() }
 private fun String.toEpochMillisSafe(default: Long = System.currentTimeMillis()): Long =
     try { Instant.parse(this).toEpochMilli() } catch (_: DateTimeParseException) { default }
+
+/** Exponential backoff for a failed push: 2, 4, 8 … 64 s (capped after 6 attempts). */
+internal fun retryBackoffMs(
+    attemptCount: Int
+): Long = RETRY_BASE_MS * (1 shl attemptCount.coerceAtMost(MAX_BACKOFF_DOUBLINGS))
+
+private const val RETRY_BASE_MS = 1_000L
+private const val MAX_BACKOFF_DOUBLINGS = 6

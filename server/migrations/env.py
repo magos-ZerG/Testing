@@ -1,11 +1,8 @@
-from logging.config import fileConfig
-
 from alembic import context
-from sqlalchemy import engine_from_config, pool
-
 from app.core.config import settings
 from app.db.session import Base
-from app.models import user, study  # noqa: F401
+from app.models import study, user  # noqa: F401
+from sqlalchemy import engine_from_config, pool
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

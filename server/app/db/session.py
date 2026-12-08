@@ -1,4 +1,5 @@
 import logging
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
@@ -30,8 +31,11 @@ if settings.log_profile == "extended":
         # Statement text only (placeholders), never bound parameters.
         _sql_logger.debug(
             "SQL | duration_ms=%.2f | rows=%s | statement=%s",
-            duration_ms, cursor.rowcount, " ".join(statement.split())[:500],
+            duration_ms,
+            cursor.rowcount,
+            " ".join(statement.split())[:500],
         )
+
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
 Base = declarative_base()

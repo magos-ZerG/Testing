@@ -16,8 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlin.time.ExperimentalTime
 import com.z23u184.studymate.app.R
+import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class)
@@ -36,7 +36,15 @@ fun DeadlinePickerField(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { isDialogVisible = true }) {
-                Text(if (deadlineAt == null) stringResource(R.string.choose_deadline) else stringResource(R.string.change_deadline))
+                Text(
+                    if (deadlineAt == null) {
+                        stringResource(
+                            R.string.choose_deadline
+                        )
+                    } else {
+                        stringResource(R.string.change_deadline)
+                    }
+                )
             }
 
             if (deadlineAt != null) {

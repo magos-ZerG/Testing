@@ -29,8 +29,8 @@ import io.qameta.allure.Story
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
@@ -72,7 +72,10 @@ class CreateTaskUseCaseLondonTest {
 
     @Test
     @Severity(SeverityLevel.CRITICAL)
-    @Description("Проверяется протокол взаимодействия: нормализация, валидация, генерация, save и sync вызываются ровно там, где должны.")
+    @Description(
+        "Проверяется протокол взаимодействия: нормализация, валидация, генерация, save и sync вызываются ровно " +
+            "там, где должны."
+    )
     fun `orchestrates collaborators on successful creation`() = runTest {
         // Arrange
         val topic = TopicMother.existing()
@@ -179,7 +182,9 @@ class CreateTaskUseCaseLondonTest {
         val input = CreateTaskInputBuilder().withDescription("bad description").build()
         coEvery { topicRepository.getById(input.topicId) } returns topic
         every { taskValidator.validateTitle(input.title) } returns DomainResult.Success(Unit)
-        every { taskValidator.validateDescription("bad description") } returns DomainResult.Failure(DomainError.TaskDescriptionTooLong)
+        every {
+            taskValidator.validateDescription("bad description")
+        } returns DomainResult.Failure(DomainError.TaskDescriptionTooLong)
 
         // Act
         val result = useCase(

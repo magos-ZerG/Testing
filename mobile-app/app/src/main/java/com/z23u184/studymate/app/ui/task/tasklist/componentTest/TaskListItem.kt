@@ -10,13 +10,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.ui.task.component.formatDeadline
 import com.z23u184.studymate.app.ui.task.tasklist.*
-
 import com.z23u184.studymate.app.util.titleResId
 @Composable
 fun TaskListItem(
@@ -41,7 +40,15 @@ fun TaskListItem(
                 item.deadlineAt?.let {
                     Text(stringResource(R.string.deadline_label, formatDeadline(it)))
                 }
-                Text(if (item.hasSolution) stringResource(R.string.solution_added) else stringResource(R.string.solution_not_added))
+                Text(
+                    if (item.hasSolution) {
+                        stringResource(
+                            R.string.solution_added
+                        )
+                    } else {
+                        stringResource(R.string.solution_not_added)
+                    }
+                )
             }
             TextButton(onClick = onDeleteClick) {
                 Text(stringResource(R.string.delete))

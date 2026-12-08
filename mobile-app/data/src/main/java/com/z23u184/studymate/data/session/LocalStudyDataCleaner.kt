@@ -15,11 +15,11 @@ class LocalStudyDataCleaner(
         attachments.forEach { attachment ->
             val canDeleteLocalFile =
                 attachment.localPath != null &&
-                        (
-                                attachment.uploadState == AttachmentUploadState.UPLOADED ||
-                                        attachment.remoteFileId != null ||
-                                        attachment.remoteId != null
-                                )
+                    (
+                        attachment.uploadState == AttachmentUploadState.UPLOADED ||
+                            attachment.remoteFileId != null ||
+                            attachment.remoteId != null
+                        )
 
             if (canDeleteLocalFile) {
                 attachmentFileManager.deleteIfExists(attachment.localPath)

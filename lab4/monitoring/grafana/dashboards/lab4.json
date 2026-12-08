@@ -1668,7 +1668,7 @@
     {
       "type": "timeseries",
       "id": 23,
-      "title": "Память (МиБ) — api / postgres",
+      "title": "Память (МБ) — api / postgres",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -4066,7 +4066,7 @@
     {
       "type": "timeseries",
       "id": 45,
-      "title": "Память приложения (МиБ)",
+      "title": "Память приложения (МБ)",
       "description": "",
       "datasource": {
         "type": "prometheus",

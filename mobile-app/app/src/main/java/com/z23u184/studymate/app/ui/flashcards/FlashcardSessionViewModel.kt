@@ -7,6 +7,7 @@ import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.navigation.NavArguments
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.util.UiText
+import com.z23u184.studymate.app.util.toUiText
 import com.z23u184.studymate.domain.model.FlashcardBestResult
 import com.z23u184.studymate.domain.model.TopicId
 import com.z23u184.studymate.domain.service.ClockProvider
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.time.ExperimentalTime
+
+private const val TIMER_TICK_MS = 200L // the timer shows tenths of a second
 
 @OptIn(ExperimentalTime::class)
 class FlashcardSessionViewModel(
@@ -82,7 +85,7 @@ class FlashcardSessionViewModel(
                 .onFailure {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        errorMessage = it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.load_error),
+                        errorMessage = it.toUiText(R.string.load_error),
                     )
                 }
         }
@@ -142,7 +145,7 @@ class FlashcardSessionViewModel(
             while (isActive) {
                 val elapsed = (clockProvider.now().toEpochMilliseconds() - startedAtEpochMs).coerceAtLeast(0L)
                 _uiState.value = _uiState.value.copy(elapsedMs = elapsed)
-                delay(200L)
+                delay(TIMER_TICK_MS)
             }
         }
     }
@@ -182,7 +185,11 @@ class FlashcardSessionViewModel(
                     ),
                 )
             }.onFailure {
-                _events.send(UiEvent.ShowSnackbar(it.message?.let(UiText::DynamicString) ?: UiText.StringResource(R.string.load_error)))
+                _events.send(
+                    UiEvent.ShowSnackbar(
+                        it.toUiText(R.string.load_error)
+                    )
+                )
             }
         }
     }

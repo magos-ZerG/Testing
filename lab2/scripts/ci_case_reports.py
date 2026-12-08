@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Keep per-test artifacts reliable and mark unscheduled tests as skipped in Allure."""
+
 from __future__ import annotations
 
 import argparse
@@ -28,7 +29,9 @@ def save_case_result(case: dict, stage: str, status: str, message: str) -> None:
         "fullName": case["selector"],
         "status": status,
         "statusDetails": {"message": message},
-        "stage": "finished", "start": now, "stop": now,
+        "stage": "finished",
+        "start": now,
+        "stop": now,
         "labels": [
             {"name": "suite", "value": f"StudyMate Lab 2 · {stage}"},
             {"name": "feature", "value": stage},
@@ -41,7 +44,14 @@ def save_case_result(case: dict, stage: str, status: str, message: str) -> None:
 def junit_placeholder(case: dict, stage: str, status: str, reason: str) -> None:
     junit = REPORTS / "junit"
     junit.mkdir(parents=True, exist_ok=True)
-    suite = ET.Element("testsuite", name=f"StudyMate.{stage}", tests="1", failures="0", errors="1" if status == "broken" else "0", skipped="1" if status == "skipped" else "0")
+    suite = ET.Element(
+        "testsuite",
+        name=f"StudyMate.{stage}",
+        tests="1",
+        failures="0",
+        errors="1" if status == "broken" else "0",
+        skipped="1" if status == "skipped" else "0",
+    )
     testcase = ET.SubElement(suite, "testcase", classname=stage, name=case["selector"])
     ET.SubElement(testcase, "skipped" if status == "skipped" else "error", message=reason).text = reason
     ET.ElementTree(suite).write(junit / f"ci-placeholder-{case['id']}.xml", encoding="utf-8", xml_declaration=True)
@@ -51,7 +61,10 @@ def record(kind: str, identifier: str, selector: str, outcome: str) -> None:
     (REPORTS / "ci-states").mkdir(parents=True, exist_ok=True)
     case = {"id": identifier, "selector": selector, "title": selector.split("::")[-1].split(".")[-1]}
     path = REPORTS / "ci-states" / f"{identifier}.json"
-    path.write_text(json.dumps({"id": identifier, "kind": kind, "selector": selector, "outcome": outcome}, ensure_ascii=False), encoding="utf-8")
+    path.write_text(
+        json.dumps({"id": identifier, "kind": kind, "selector": selector, "outcome": outcome}, ensure_ascii=False),
+        encoding="utf-8",
+    )
     # When compilation/DB boot fails, pytest/Gradle cannot produce a report.
     has_junit = any((REPORTS / "junit").glob(f"*{identifier}*.xml"))
     if not has_junit:
@@ -61,7 +74,9 @@ def record(kind: str, identifier: str, selector: str, outcome: str) -> None:
         print(reason)
     elif outcome != "success":
         # Python collection errors may create an empty XML but no Allure result.
-        if kind in {"python-unit", "integration", "e2e"} and not any((REPORTS / "allure-results").glob("*-result.json")):
+        if kind in {"python-unit", "integration", "e2e"} and not any(
+            (REPORTS / "allure-results").glob("*-result.json")
+        ):
             save_case_result(case, kind, "broken", f"Test command failed before pytest could report {selector}")
         print(f"{kind}: test failed; preserving original JUnit/Allure details: {selector}")
 
@@ -79,8 +94,11 @@ def aggregate(include_device: bool, stage_status: dict[str, str]) -> None:
                 continue
             stage = stage_status.get(kind, "skipped")
             state = "broken" if stage in {"failure", "cancelled"} else "skipped"
-            reason = (f"Test could not start: GitHub job group {kind} = {stage}"
-                      if state == "broken" else f"Skipped because a required preceding stage did not pass ({kind})")
+            reason = (
+                f"Test could not start: GitHub job group {kind} = {stage}"
+                if state == "broken"
+                else f"Skipped because a required preceding stage did not pass ({kind})"
+            )
             junit_placeholder(case, kind, state, reason)
             save_case_result(case, kind, state, reason)
             if state == "broken":

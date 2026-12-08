@@ -7,12 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.ui.auth.login.*
 import com.z23u184.studymate.app.ui.common.component.FormTextField
-
-import androidx.compose.ui.res.stringResource
-import com.z23u184.studymate.app.R
 @Composable
 fun LoginForm(
     state: LoginScreenUiState,

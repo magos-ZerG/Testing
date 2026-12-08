@@ -8,18 +8,17 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.navigation.AppDestinations
 import com.z23u184.studymate.app.navigation.popBackStackOrNavigate
+import com.z23u184.studymate.app.ui.auth.register.componentTest.*
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.ui.common.component.StudyMateScaffold
 import org.koin.androidx.compose.koinViewModel
-import com.z23u184.studymate.app.ui.auth.register.componentTest.*
-
-import androidx.compose.ui.res.stringResource
-import com.z23u184.studymate.app.R
 @Composable
 fun RegisterTestScreen(
     navController: NavHostController,
@@ -60,7 +59,12 @@ fun RegisterTestScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            RegisterForm(state, viewModel::onEmailChanged, viewModel::onPasswordChanged, viewModel::onConfirmPasswordChanged)
+            RegisterForm(
+                state,
+                viewModel::onEmailChanged,
+                viewModel::onPasswordChanged,
+                viewModel::onConfirmPasswordChanged
+            )
             RegisterActions(state, viewModel::onRegisterClick, viewModel::onBackToLogin)
         }
     }

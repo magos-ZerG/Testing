@@ -1,4 +1,5 @@
 """Step definitions for the LR5 authentication features (behave, Russian Gherkin)."""
+
 from __future__ import annotations
 
 import os
@@ -8,7 +9,6 @@ import time
 import uuid
 
 from behave import given, then, when
-
 from support.api import DEVICE_COOKIE, StudyMateApi
 from support.model import new_technical_user
 from support.secrets_provider import generate_password
@@ -509,7 +509,6 @@ def step_same_response(context):
 @then("на несуществующий адрес письмо не отправлено")
 def step_ghost_no_mail(context):
     context.mail.assert_nothing_new(context.ghost_email, set())
-
 
 
 # ----------------------------------------------------------------------------- доверенные устройства

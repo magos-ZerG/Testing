@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pymongo import DESCENDING, ReturnDocument
 from pymongo.database import Database
@@ -10,7 +10,7 @@ from app.utils.ids import new_id
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _with_user_defaults(document):
@@ -79,8 +79,14 @@ class MongoUserRepository:
 
     def delete_with_data(self, user_id: str) -> None:
         for name in (
-            "flashcard_best_results", "attachments", "task_solutions", "tasks", "topics",
-            "refresh_tokens", "auth_challenges", "trusted_devices",
+            "flashcard_best_results",
+            "attachments",
+            "task_solutions",
+            "tasks",
+            "topics",
+            "refresh_tokens",
+            "auth_challenges",
+            "trusted_devices",
         ):
             self.db[name].delete_many({"user_id": user_id})
         self.db.users.delete_one({"id": user_id})
@@ -122,7 +128,9 @@ class MongoAuthChallengeRepository:
     def __init__(self, db: Database):
         self.db = db
 
-    def create(self, *, challenge_id: str, user_id: str, purpose: str, code_hash: str, expires_at: datetime, now: datetime):
+    def create(
+        self, *, challenge_id: str, user_id: str, purpose: str, code_hash: str, expires_at: datetime, now: datetime
+    ):
         self.db.auth_challenges.update_many(
             {"user_id": user_id, "purpose": purpose, "consumed_at": None}, {"$set": {"consumed_at": now}}
         )
@@ -216,5 +224,7 @@ class MongoTrustedDeviceRepository:
 
     def count_active_for_user(self, user_id: str, now: datetime) -> int:
         return int(
-            self.db.trusted_devices.count_documents({"user_id": user_id, "revoked_at": None, "expires_at": {"$gt": now}})
+            self.db.trusted_devices.count_documents(
+                {"user_id": user_id, "revoked_at": None, "expires_at": {"$gt": now}}
+            )
         )

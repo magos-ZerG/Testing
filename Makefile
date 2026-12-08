@@ -12,7 +12,8 @@ export LAB2_GRADLE_CACHE_VOLUME
         lab4-up lab4-down lab4-ramp lab4-stress lab4-soak lab4-soak-err10 lab4-soak-err20 lab4-all lab4-list lab4-dashboard \
         lab4-ramp-app lab4-stress-app lab4-soak-app \
         lab5 lab5-2fa lab5-lockout lab5-recovery lab5-rotation lab5-otp-ttl lab5-devices lab5-demo-up lab5-demo-down lab5-secrets-init \
-        lab6-up lab6-down lab6-run lab6-ramp lab6-stress lab6-soak lab6-all lab6-compare lab6-dashboard lab6-report-open lab5-secrets-status lab5-report-open
+        lab6-up lab6-down lab6-run lab6-ramp lab6-stress lab6-soak lab6-all lab6-compare lab6-dashboard lab6-report-open lab6-import-bdd-traces \
+        lab7-setup lab7-check lab7-lint lab7-format lab7-types lab7-complexity lab7-report lab7-demo lab5-secrets-status lab5-report-open
 
 help:
 	@printf '%s\n' \
@@ -57,6 +58,14 @@ help:
 	  '  make lab6-run SCENARIO=soak VARIANT=trace - single run' \
 	  '  make lab6-compare          - rebuild lab6/reports/comparison.{md,html,json}' \
 	  '  make lab6-report-open      - open the comparison report' \
+	  '  make lab6-import-bdd-traces - load traces of the last make lab5 into the LR6 Jaeger' \
+	  '' \
+	  'StudyMate Lab 7 (static analysis: ruff, mypy, radon; pre-commit hook + CI before tests):' \
+	  '  make lab7-setup       - .venv with the toolchain, git init (if needed), install the pre-commit hook' \
+	  '  make lab7-check       - all checks exactly as the hook / CI run them (pre-commit run --all-files)' \
+	  '  make lab7-lint / lab7-format / lab7-types / lab7-complexity - one check' \
+	  '  make lab7-report      - metrics reports to lab7/reports (CC, Halstead, MI, mypy, Code Quality)' \
+	  '  make lab7-demo        - show that a failing commit is rejected and --no-verify bypasses it' \
 	  '' \
 	  'Files created by tests always belong to you, even under sudo.' \
 	  '  make fix-perms      - give back files left root-owned by older runs (no sudo needed)'
@@ -218,5 +227,40 @@ lab6-compare:
 lab6-dashboard:
 	@python3 lab6/scripts/gen_dashboard.py
 
+lab6-import-bdd-traces:
+	@bash lab6/scripts/import-bdd-traces.sh
+
 lab6-report-open:
 	@xdg-open "$(CURDIR)/lab6/reports/comparison.html" >/dev/null 2>&1 || echo "Open $(CURDIR)/lab6/reports/comparison.html"
+
+# ---------------------------------------------------------------- Lab 7
+LAB7_VENV := .venv
+
+lab7-setup:
+	@if command -v uv >/dev/null 2>&1; then uv venv -q --allow-existing --python 3.12 $(LAB7_VENV) && \
+	   uv pip install -q --python $(LAB7_VENV)/bin/python -r server/requirements-dev.txt; \
+	 else python3.12 -m venv $(LAB7_VENV) && $(LAB7_VENV)/bin/pip install -q -r server/requirements-dev.txt; fi
+	@[ -d .git ] || git init -q -b main
+	@$(LAB7_VENV)/bin/pre-commit install
+	@echo 'LR7 toolchain ready: the checks now run before every commit (skip: git commit --no-verify).'
+
+lab7-check:
+	@$(LAB7_VENV)/bin/pre-commit run --all-files
+
+lab7-lint:
+	@$(LAB7_VENV)/bin/ruff check .
+
+lab7-format:
+	@$(LAB7_VENV)/bin/ruff format .
+
+lab7-types:
+	@$(LAB7_VENV)/bin/mypy
+
+lab7-complexity:
+	@$(LAB7_VENV)/bin/python tools/complexity_check.py --top 10
+
+lab7-report:
+	@bash lab7/scripts/report.sh
+
+lab7-demo:
+	@bash lab7/scripts/precommit-demo.sh

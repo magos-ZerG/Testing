@@ -243,7 +243,7 @@ class RealServerDataIntegrationTest {
             fun unique(): TestCredentials {
                 val id = UUID.randomUUID().toString().replace("-", "")
                 return TestCredentials(
-                    email = "studymate_it_${id}@example.com",
+                    email = "studymate_it_$id@example.com",
                     password = "TestPass123!",
                 )
             }
@@ -325,25 +325,7 @@ class RealServerDataIntegrationTest {
                 baseUrl: String,
                 sessionPreferences: SessionPreferencesDataSource,
             ): TestRuntime {
-                val json = Json {
-                    ignoreUnknownKeys = true
-                    explicitNulls = false
-                    encodeDefaults = true
-                }
-                val logging = HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BODY }
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(30, TimeUnit.SECONDS)
-                    .readTimeout(30, TimeUnit.SECONDS)
-                    .writeTimeout(30, TimeUnit.SECONDS)
-                    .addInterceptor(logging)
-                    .addInterceptor(AuthHeaderInterceptor(sessionPreferences))
-                    .build()
-                val retrofit = Retrofit.Builder()
-                    .baseUrl(baseUrl)
-                    .client(client)
-                    .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-                    .build()
-
+                val retrofit = buildRetrofit(baseUrl, sessionPreferences)
                 val database = Room.inMemoryDatabaseBuilder(context, StudyMateDatabase::class.java)
                     .allowMainThreadQueries()
                     .build()
@@ -354,7 +336,6 @@ class RealServerDataIntegrationTest {
                 val attachmentLocal = AttachmentLocalDataSource(database.attachmentDao())
                 val flashcardBestResultLocal = FlashcardBestResultLocalDataSource(database.flashcardBestResultDao())
                 val syncQueueLocal = SyncQueueLocalDataSource(database.syncQueueDao())
-                val syncSessionLocal = SyncSessionLocalDataSource(database.syncSessionDao())
                 val queuePlanner = SyncQueuePlanner(QueueMutationMerger())
                 val syncCoordinator = StudyDataSyncCoordinator(
                     database = database,
@@ -364,7 +345,7 @@ class RealServerDataIntegrationTest {
                     attachmentLocalDataSource = attachmentLocal,
                     flashcardBestResultLocalDataSource = flashcardBestResultLocal,
                     syncQueueLocalDataSource = syncQueueLocal,
-                    syncSessionLocalDataSource = syncSessionLocal,
+                    syncSessionLocalDataSource = SyncSessionLocalDataSource(database.syncSessionDao()),
                     sessionLocalDataSource = sessionPreferences,
                     syncRemoteDataSource = RetrofitSyncRemoteDataSource(retrofit.create(StudyMateSyncApi::class.java)),
                     syncConflictResolver = SyncConflictResolver(),
@@ -373,16 +354,12 @@ class RealServerDataIntegrationTest {
                 return TestRuntime(
                     database = database,
                     sessionPreferencesDataSource = sessionPreferences,
-                    authSessionManager = AuthSessionManager(
-                        authApi = retrofit.create(StudyMateAuthApi::class.java),
-                        authorizedAuthApi = retrofit.create(StudyMateAuthorizedAuthApi::class.java),
-                        sessionLocalDataSource = sessionPreferences,
-                        authTokenLocalDataSource = sessionPreferences,
-                        localStudyDataCleaner = LocalStudyDataCleaner(
-                            database = database,
-                            attachmentFileManager = AttachmentFileManager(context),
-                        ),
-                        syncCoordinator = syncCoordinator,
+                    authSessionManager = authSessionManager(
+                        context,
+                        retrofit,
+                        database,
+                        sessionPreferences,
+                        syncCoordinator
                     ),
                     syncApi = retrofit.create(StudyMateSyncApi::class.java),
                     topicRepository = TopicRepositoryImpl(
@@ -406,6 +383,46 @@ class RealServerDataIntegrationTest {
                     sessionRepository = SessionRepositoryImpl(sessionPreferences),
                     syncCoordinator = syncCoordinator,
                 )
+            }
+
+            private fun authSessionManager(
+                context: Context,
+                retrofit: Retrofit,
+                database: StudyMateDatabase,
+                sessionPreferences: SessionPreferencesDataSource,
+                syncCoordinator: StudyDataSyncCoordinator,
+            ) = AuthSessionManager(
+                authApi = retrofit.create(StudyMateAuthApi::class.java),
+                authorizedAuthApi = retrofit.create(StudyMateAuthorizedAuthApi::class.java),
+                sessionLocalDataSource = sessionPreferences,
+                authTokenLocalDataSource = sessionPreferences,
+                localStudyDataCleaner = LocalStudyDataCleaner(
+                    database = database,
+                    attachmentFileManager = AttachmentFileManager(context),
+                ),
+                syncCoordinator = syncCoordinator,
+            )
+
+            /** The same client stack as the app (JSON, auth header), with full HTTP logging for the test. */
+            private fun buildRetrofit(baseUrl: String, sessionPreferences: SessionPreferencesDataSource): Retrofit {
+                val json = Json {
+                    ignoreUnknownKeys = true
+                    explicitNulls = false
+                    encodeDefaults = true
+                }
+                val logging = HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BODY }
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(30, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .writeTimeout(30, TimeUnit.SECONDS)
+                    .addInterceptor(logging)
+                    .addInterceptor(AuthHeaderInterceptor(sessionPreferences))
+                    .build()
+                return Retrofit.Builder()
+                    .baseUrl(baseUrl)
+                    .client(client)
+                    .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                    .build()
             }
         }
     }

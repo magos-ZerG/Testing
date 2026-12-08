@@ -1,11 +1,11 @@
 package com.z23u184.studymate.data.repository
 
+import com.z23u184.studymate.data.datasource.local.SyncQueueLocalDataSource
+import com.z23u184.studymate.data.datasource.local.TaskSolutionLocalDataSource
 import com.z23u184.studymate.data.db.StudyMateDatabase
 import com.z23u184.studymate.data.db.entity.EntitySyncState
 import com.z23u184.studymate.data.db.entity.SyncEntityType
 import com.z23u184.studymate.data.db.entity.SyncOperation
-import com.z23u184.studymate.data.datasource.local.SyncQueueLocalDataSource
-import com.z23u184.studymate.data.datasource.local.TaskSolutionLocalDataSource
 import com.z23u184.studymate.data.mapper.TaskSolutionEntityMapper
 import com.z23u184.studymate.data.mapper.toEpochMillisValue
 import com.z23u184.studymate.data.sync.queue.SyncQueuePlanner
@@ -20,7 +20,9 @@ class TaskSolutionRepositoryImpl(
     syncQueuePlanner: SyncQueuePlanner
 ) : BaseQueueingRepository(database, syncQueueLocalDataSource, syncQueuePlanner), TaskSolutionRepository {
 
-    override suspend fun getByTaskId(taskId: TaskId): TaskSolution? = taskSolutionLocalDataSource.getByTaskId(taskId.value)
+    override suspend fun getByTaskId(taskId: TaskId): TaskSolution? = taskSolutionLocalDataSource.getByTaskId(
+        taskId.value
+    )
         ?.takeIf { !it.isDeleted }
         ?.let(TaskSolutionEntityMapper::toDomain)
 
@@ -35,7 +37,12 @@ class TaskSolutionRepositoryImpl(
                     syncState = EntitySyncState.DIRTY,
                 )
             )
-            enqueueMutation(SyncEntityType.TASK_SOLUTION, solution.id.value, operation, solution.updatedAt.toEpochMillisValue())
+            enqueueMutation(
+                SyncEntityType.TASK_SOLUTION,
+                solution.id.value,
+                operation,
+                solution.updatedAt.toEpochMillisValue()
+            )
         }
     }
 

@@ -21,13 +21,22 @@ interface TopicDao {
     @Query("SELECT COUNT(*) > 0 FROM topics WHERE isDeleted = 0 AND title = :title")
     suspend fun existsByTitle(title: String): Boolean
 
-    @Query("UPDATE topics SET isDeleted = 1, updatedAtEpochMs = :updatedAtEpochMs, syncState = :syncState WHERE id = :id")
-    suspend fun markDeleted(id: String, updatedAtEpochMs: Long, syncState: EntitySyncState = EntitySyncState.PENDING_DELETE)
+    @Query(
+        "UPDATE topics SET isDeleted = 1, updatedAtEpochMs = :updatedAtEpochMs, syncState = :syncState WHERE id = :id"
+    )
+    suspend fun markDeleted(
+        id: String,
+        updatedAtEpochMs: Long,
+        syncState: EntitySyncState = EntitySyncState.PENDING_DELETE
+    )
 
     @Query("DELETE FROM topics WHERE id = :id")
     suspend fun deleteHard(id: String)
 
-    @Query("UPDATE topics SET remoteId = :remoteId, syncState = :syncState, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :id")
+    @Query(
+        "UPDATE topics SET remoteId = :remoteId, syncState = :syncState, updatedAtEpochMs = :updatedAtEpochMs " +
+            "WHERE id = :id"
+    )
     suspend fun updateRemoteMetadata(id: String, remoteId: String?, syncState: EntitySyncState, updatedAtEpochMs: Long)
 
     @Query("DELETE FROM topics")

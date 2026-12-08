@@ -18,13 +18,23 @@ interface TaskSolutionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrReplace(entity: TaskSolutionEntity)
 
-    @Query("UPDATE task_solutions SET isDeleted = 1, updatedAtEpochMs = :updatedAtEpochMs, syncState = :syncState WHERE taskId = :taskId")
-    suspend fun markDeletedByTaskId(taskId: String, updatedAtEpochMs: Long, syncState: EntitySyncState = EntitySyncState.PENDING_DELETE)
+    @Query(
+        "UPDATE task_solutions SET isDeleted = 1, updatedAtEpochMs = :updatedAtEpochMs, syncState = :syncState " +
+            "WHERE taskId = :taskId"
+    )
+    suspend fun markDeletedByTaskId(
+        taskId: String,
+        updatedAtEpochMs: Long,
+        syncState: EntitySyncState = EntitySyncState.PENDING_DELETE
+    )
 
     @Query("DELETE FROM task_solutions WHERE taskId = :taskId")
     suspend fun deleteHardByTaskId(taskId: String)
 
-    @Query("UPDATE task_solutions SET remoteId = :remoteId, syncState = :syncState, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :id")
+    @Query(
+        "UPDATE task_solutions SET remoteId = :remoteId, syncState = :syncState, updatedAtEpochMs = " +
+            ":updatedAtEpochMs WHERE id = :id"
+    )
     suspend fun updateRemoteMetadata(id: String, remoteId: String?, syncState: EntitySyncState, updatedAtEpochMs: Long)
 
     @Query("DELETE FROM task_solutions")

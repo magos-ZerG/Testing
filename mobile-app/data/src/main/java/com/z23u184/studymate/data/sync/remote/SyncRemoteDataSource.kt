@@ -12,5 +12,9 @@ interface SyncRemoteDataSource {
     suspend fun pushChanges(request: PushChangesRequestDto): PushChangesResponseDto
     suspend fun pullChanges(sinceIsoString: String?): PullChangesResponseDto
     suspend fun initialSync(request: InitialSyncRequestDto): InitialSyncResponseDto
-    suspend fun uploadAttachment(attachmentId: String, file: File, mimeType: String?): StudyMateSyncApi.UploadAttachmentResponseDto
+    suspend fun uploadAttachment(
+        attachmentId: String,
+        file: File,
+        mimeType: String?
+    ): StudyMateSyncApi.UploadAttachmentResponseDto
 }

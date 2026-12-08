@@ -129,6 +129,7 @@ services:
       LAB5_API_URL: http://api:8000
       LAB5_API_SHORT_OTP_URL: http://api-short-otp:8000
       LAB5_JAEGER_URL: http://jaeger:16686
+      LAB5_OTLP_URL: http://jaeger:4318
       LAB5_MAIL_API_URL: http://mailpit:8025
       CI_JOB_ID: ${CI_JOB_ID:-}
     secrets: [admin_api_token]

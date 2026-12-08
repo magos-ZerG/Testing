@@ -10,8 +10,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -76,87 +74,134 @@ class Lab4FullFlowLoadTest {
         emitInfo("finish run=$runId iterations=$iteration")
     }
 
-    /** @return true, если все шаги сессии успешны. */
+    /** @return true, если все шаги сессии успешны (шаги выполняются по порядку до первой неудачи). */
     private fun session(email: String, password: String, registered: Boolean): Boolean {
+        val topic = "Тема $runId-$iteration"
+        val task = "Вопрос $runId-$iteration"
         var scenario: ActivityScenario<MainActivity>? = null
         try {
-            // 1. Открытие приложения (тёплый старт процесса) до экрана тем.
-            val t0 = SystemClock.elapsedRealtime()
-            scenario = ActivityScenario.launch(MainActivity::class.java)
-            scenario.onActivity { activity = it }
-            if (!waitStep("app_open", t0) { onTopics() }) return false
-            think(1.0, 2.0)
-
-            // 2. Меню -> «Войти».
-            click(hasContentDescription(s(R.string.open_menu)))
-            waitFor { exists(hasText(s(R.string.login)) and hasClickAction()) }
-            click(hasText(s(R.string.login)) and hasClickAction())
-            waitFor { exists(hasText(s(R.string.register)) and hasClickAction()) }
-
-            // 2a. Первая сессия — регистрация через экран регистрации.
-            if (!registered) {
-                click(hasText(s(R.string.register)) and hasClickAction())
-                waitFor { exists(hasText(s(R.string.confirm_password)) and hasSetTextAction()) }
-                input(s(R.string.email), email)
-                input(s(R.string.password), password)
-                input(s(R.string.confirm_password), password)
-                think(0.5, 1.0)
-                if (!step("register", { click(hasText(s(R.string.register_action)) and hasClickAction()) }) {
-                        exists(hasText(s(R.string.register)) and hasClickAction()) && !exists(hasText(s(R.string.confirm_password)))
-                    }) return false
-            }
-
-            // 3. Вход: от нажатия «Войти» до экрана тем (включает синхронизацию аккаунта).
-            input(s(R.string.email), email)
-            input(s(R.string.password), password)
-            think(0.5, 1.0)
-            if (!step("login", { click(hasText(s(R.string.login)) and hasClickAction()) }, timeoutMs = 120_000) { onTopics() }) return false
-            think(2.0, 4.0)
-
-            // 4. Создание темы: от «Сохранить» до появления темы в списке.
-            val topic = "Тема $runId-$iteration"
-            click(hasContentDescription(s(R.string.create_topic)))
-            waitFor { exists(hasText(s(R.string.topic_title)) and hasSetTextAction()) }
-            input(s(R.string.topic_title), topic)
-            think(1.0, 2.0)
-            if (!step("create_topic", { click(hasText(s(R.string.save)) and hasClickAction()) }) { exists(hasText(topic)) && onTopics() }) return false
-            think(1.0, 3.0)
-
-            // 5. Открытие темы.
-            if (!step("open_topic", { click(hasText(topic)) }) { exists(hasContentDescription(s(R.string.create_task))) }) return false
-            think(1.0, 2.0)
-
-            // 6. Создание вопроса: от «Сохранить» до появления в списке.
-            val task = "Вопрос $runId-$iteration"
-            click(hasContentDescription(s(R.string.create_task)))
-            waitFor { exists(hasText(s(R.string.task_title)) and hasSetTextAction()) }
-            input(s(R.string.task_title), task)
-            input(s(R.string.task_description), "Нагрузочный тест: итерация $iteration")
-            think(1.0, 2.0)
-            val saved = SystemClock.elapsedRealtime()
-            if (!step("create_task", { click(hasText(s(R.string.save)) and hasClickAction()) }) { exists(hasText(task)) }) return false
-
-            // 7. Синхронизация: от сохранения до подтверждения сервером (очередь пуста).
-            if (!waitPlain("sync_confirmed", saved, 120_000) { pendingSyncCount() == 0 }) return false
-            think(2.0, 4.0)
-
-            // 8. Назад к темам и выход из аккаунта (выход сначала досинхронизирует данные).
-            Espresso.pressBack()
-            waitFor { onTopics() }
-            click(hasContentDescription(s(R.string.open_menu)))
-            waitFor { exists(hasText(s(R.string.logout_from_account)) and hasClickAction()) }
-            if (!step("logout", { click(hasText(s(R.string.logout_from_account)) and hasClickAction()) }, timeoutMs = 120_000) {
-                    onTopics() && !exists(hasText(s(R.string.logout_progress)))
-                }) return false
-            return true
+            val steps = listOf(
+                { openApp { scenario = it } },
+                { openLoginScreen() },
+                { registered || register(email, password) },
+                { login(email, password) },
+                { createTopic(topic) },
+                { openTopic(topic) },
+                { createTaskAndWaitForSync(task) },
+                { logout() },
+            )
+            return steps.all { it() }
         } finally {
             scenario?.close()
         }
     }
 
+    /** 1. Открытие приложения (тёплый старт процесса) до экрана тем. */
+    private fun openApp(onLaunched: (ActivityScenario<MainActivity>) -> Unit): Boolean {
+        val t0 = SystemClock.elapsedRealtime()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        onLaunched(scenario) // closed by session() even if waiting fails
+        scenario.onActivity { activity = it }
+        val ok = waitStep("app_open", t0) { onTopics() }
+        if (ok) think(1.0, 2.0)
+        return ok
+    }
+
+    /** 2. Меню -> «Войти». */
+    private fun openLoginScreen(): Boolean {
+        click(hasContentDescription(s(R.string.open_menu)))
+        waitFor { exists(hasText(s(R.string.login)) and hasClickAction()) }
+        click(hasText(s(R.string.login)) and hasClickAction())
+        waitFor { exists(hasText(s(R.string.register)) and hasClickAction()) }
+        return true
+    }
+
+    /** 2a. Первая сессия — регистрация через экран регистрации. */
+    private fun register(email: String, password: String): Boolean {
+        click(hasText(s(R.string.register)) and hasClickAction())
+        waitFor { exists(hasText(s(R.string.confirm_password)) and hasSetTextAction()) }
+        input(s(R.string.email), email)
+        input(s(R.string.password), password)
+        input(s(R.string.confirm_password), password)
+        think(0.5, 1.0)
+        return step("register", { click(hasText(s(R.string.register_action)) and hasClickAction()) }) {
+            exists(hasText(s(R.string.register)) and hasClickAction()) && !exists(hasText(s(R.string.confirm_password)))
+        }
+    }
+
+    /** 3. Вход: от нажатия «Войти» до экрана тем (включает синхронизацию аккаунта). */
+    private fun login(email: String, password: String): Boolean {
+        input(s(R.string.email), email)
+        input(s(R.string.password), password)
+        think(0.5, 1.0)
+        val ok = step("login", { click(hasText(s(R.string.login)) and hasClickAction()) }, timeoutMs = LONG_STEP_MS) {
+            onTopics()
+        }
+        if (ok) think(2.0, 4.0)
+        return ok
+    }
+
+    /** 4. Создание темы: от «Сохранить» до появления темы в списке. */
+    private fun createTopic(topic: String): Boolean {
+        click(hasContentDescription(s(R.string.create_topic)))
+        waitFor { exists(hasText(s(R.string.topic_title)) and hasSetTextAction()) }
+        input(s(R.string.topic_title), topic)
+        think(1.0, 2.0)
+        val ok = step("create_topic", { click(hasText(s(R.string.save)) and hasClickAction()) }) {
+            exists(hasText(topic)) && onTopics()
+        }
+        if (ok) think(1.0, 3.0)
+        return ok
+    }
+
+    /** 5. Открытие темы. */
+    private fun openTopic(topic: String): Boolean {
+        val ok =
+            step("open_topic", { click(hasText(topic)) }) { exists(hasContentDescription(s(R.string.create_task))) }
+        if (ok) think(1.0, 2.0)
+        return ok
+    }
+
+    /** 6–7. Создание вопроса и ожидание подтверждения сервером (очередь синхронизации пуста). */
+    private fun createTaskAndWaitForSync(task: String): Boolean {
+        click(hasContentDescription(s(R.string.create_task)))
+        waitFor { exists(hasText(s(R.string.task_title)) and hasSetTextAction()) }
+        input(s(R.string.task_title), task)
+        input(s(R.string.task_description), "Нагрузочный тест: итерация $iteration")
+        think(1.0, 2.0)
+        val saved = SystemClock.elapsedRealtime()
+        val created = step("create_task", { click(hasText(s(R.string.save)) and hasClickAction()) }) {
+            exists(hasText(task))
+        }
+        val ok = created &&
+            waitPlain("sync_confirmed", saved, LONG_STEP_MS) { pendingSyncCount() == 0 }
+        if (ok) think(2.0, 4.0)
+        return ok
+    }
+
+    /** 8. Назад к темам и выход из аккаунта (выход сначала досинхронизирует данные). */
+    private fun logout(): Boolean {
+        Espresso.pressBack()
+        waitFor { onTopics() }
+        click(hasContentDescription(s(R.string.open_menu)))
+        waitFor { exists(hasText(s(R.string.logout_from_account)) and hasClickAction()) }
+        return step(
+            "logout",
+            { click(hasText(s(R.string.logout_from_account)) and hasClickAction()) },
+            timeoutMs = LONG_STEP_MS,
+        ) {
+            onTopics() && !exists(hasText(s(R.string.logout_progress)))
+        }
+    }
+
     // ---------------------------------------------------------------- шаги и ожидание
 
-    private fun step(name: String, action: () -> Unit, timeoutMs: Long = STEP_TIMEOUT_MS, done: () -> Boolean): Boolean {
+    private fun step(
+        name: String,
+        action: () -> Unit,
+        timeoutMs: Long = STEP_TIMEOUT_MS,
+        done: () -> Boolean,
+    ): Boolean {
         val t0 = SystemClock.elapsedRealtime()
         return try {
             action()
@@ -167,7 +212,12 @@ class Lab4FullFlowLoadTest {
         }
     }
 
-    private fun waitStep(name: String, t0: Long, timeoutMs: Long = STEP_TIMEOUT_MS, done: () -> Boolean): Boolean = try {
+    private fun waitStep(
+        name: String,
+        t0: Long,
+        timeoutMs: Long = STEP_TIMEOUT_MS,
+        done: () -> Boolean,
+    ): Boolean = try {
         compose.waitUntil(timeoutMs) { runCatching(done).getOrDefault(false) }
         emit(name, SystemClock.elapsedRealtime() - t0, true)
         true
@@ -211,7 +261,11 @@ class Lab4FullFlowLoadTest {
     /** Число неотправленных изменений в очереди синхронизации приложения (Room-файл studymate.db, только чтение). */
     private fun pendingSyncCount(): Int {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val db = SQLiteDatabase.openDatabase(ctx.getDatabasePath("studymate.db").path, null, SQLiteDatabase.OPEN_READONLY)
+        val db = SQLiteDatabase.openDatabase(
+            ctx.getDatabasePath("studymate.db").path,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        )
         try {
             db.rawQuery("SELECT COUNT(*) FROM sync_queue WHERE status IN ('PENDING','PROCESSING','FAILED')", null)
                 .use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
@@ -227,7 +281,11 @@ class Lab4FullFlowLoadTest {
     // ---------------------------------------------------------------- метрики в logcat
 
     private fun emit(step: String, ms: Long, ok: Boolean, error: String = "") {
-        Log.i(TAG, "metric step=$step ms=$ms ok=$ok iter=$iteration run=$runId${if (error.isNotEmpty()) " error=$error" else ""}")
+        Log.i(
+            TAG,
+            "metric step=$step ms=$ms ok=$ok iter=$iteration run=$runId" +
+                if (error.isNotEmpty()) " error=$error" else ""
+        )
     }
 
     private fun emitInfo(msg: String) = Log.i(TAG, "info $msg")
@@ -235,5 +293,6 @@ class Lab4FullFlowLoadTest {
     private companion object {
         const val TAG = "LAB4"
         const val STEP_TIMEOUT_MS = 60_000L
+        const val LONG_STEP_MS = 120_000L // login / sync / logout include a server round trip
     }
 }

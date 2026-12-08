@@ -24,14 +24,16 @@ class MongoAttachmentRepository:
     ):
         self.db.attachments.update_one(
             {"id": attachment_id},
-            {"$set": {
-                "remote_file_id": remote_file_id,
-                "storage_key": storage_key,
-                "size_bytes": size_bytes,
-                "mime_type": mime_type,
-                "upload_state": "UPLOADED",
-                "updated_at": updated_at,
-            }},
+            {
+                "$set": {
+                    "remote_file_id": remote_file_id,
+                    "storage_key": storage_key,
+                    "size_bytes": size_bytes,
+                    "mime_type": mime_type,
+                    "upload_state": "UPLOADED",
+                    "updated_at": updated_at,
+                }
+            },
         )
         return self.get_by_id(attachment_id)
 

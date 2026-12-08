@@ -14,7 +14,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.Divider
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -244,7 +243,13 @@ private fun TopicListDrawerContent(
                 Column {
                     Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = if (settings.isDarkTheme) stringResource(R.string.theme_dark) else stringResource(R.string.theme_light),
+                        text = if (settings.isDarkTheme) {
+                            stringResource(
+                                R.string.theme_dark
+                            )
+                        } else {
+                            stringResource(R.string.theme_light)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

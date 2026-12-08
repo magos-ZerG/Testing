@@ -17,7 +17,6 @@ internal data class CreateTaskInput(
     val deadlineAt: Instant?,
 )
 
-
 @OptIn(ExperimentalTime::class)
 internal class CreateTaskInputBuilder {
     private var topicId: TopicId = TopicId("topic-1")

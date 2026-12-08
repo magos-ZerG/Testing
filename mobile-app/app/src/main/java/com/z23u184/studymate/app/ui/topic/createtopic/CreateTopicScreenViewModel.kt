@@ -1,9 +1,8 @@
 package com.z23u184.studymate.app.ui.topic.createtopic
 
-import com.z23u184.studymate.app.R
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.z23u184.studymate.app.R
 import com.z23u184.studymate.app.ui.common.UiEvent
 import com.z23u184.studymate.app.util.UiText
 import com.z23u184.studymate.app.util.toUiText

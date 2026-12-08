@@ -1,4 +1,5 @@
 """Offline regression tests for adb instrumentation -> CI result conversion."""
+
 import importlib.util
 import sys
 import unittest

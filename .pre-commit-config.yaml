@@ -1,0 +1,48 @@
+# LR7: checks run before every commit (`git commit`), a failing check aborts the commit.
+# Skipping is possible only explicitly: `git commit --no-verify`.
+# CI runs exactly the same hooks: `pre-commit run --all-files` (.gitlab-ci.yml, job lab7-static-analysis).
+# Setup: `make lab7-setup` (creates .venv with server/requirements-dev.txt and installs the hook).
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+exclude: ^(mobile-app/|.*/reports/)
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: "ruff: PEP 8, pyflakes, isort, bugbear, cyclomatic complexity <= 10"
+        entry: tools/venv-run.sh ruff check --force-exclude
+        language: system
+        types: [python]
+
+      - id: ruff-format
+        name: "ruff format: code style"
+        entry: tools/venv-run.sh ruff format --check --force-exclude
+        language: system
+        types: [python]
+
+      - id: mypy
+        name: "mypy: static type checking (server/app)"
+        entry: tools/venv-run.sh mypy
+        language: system
+        files: ^server/app/.*\.py$
+        pass_filenames: false  # mypy checks the whole package configured in pyproject.toml
+
+      - id: complexity
+        name: "radon: cyclomatic complexity <= 10, Halstead metrics, maintainability index"
+        entry: tools/venv-run.sh python tools/complexity_check.py
+        language: system
+        types: [python]

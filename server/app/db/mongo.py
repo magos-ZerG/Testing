@@ -1,7 +1,7 @@
 import logging
 from functools import lru_cache
 
-from pymongo import MongoClient, ASCENDING
+from pymongo import ASCENDING, MongoClient
 from pymongo.database import Database
 
 from app.core.config import settings

@@ -1,8 +1,7 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-
 
 ALLOWED_TASK_STATUSES = {"PLANNED", "IN_PROGRESS", "DONE", "ARCHIVED"}
 
@@ -12,7 +11,7 @@ Operation = Literal["CREATE", "UPDATE", "DELETE"]
 def _require_timezone(value: datetime) -> datetime:
     if value.tzinfo is None:
         raise ValueError("datetime must contain timezone")
-    return value.astimezone(timezone.utc)
+    return value.astimezone(UTC)
 
 
 class _PushItemBase(BaseModel):
@@ -64,9 +63,7 @@ class TaskPushItem(_PushItemBase):
         if not self.topicClientId and not self.topicRemoteId:
             raise ValueError("topicClientId or topicRemoteId is required for CREATE/UPDATE task operations")
         if self.status not in ALLOWED_TASK_STATUSES:
-            raise ValueError(
-                f"status must be one of: {', '.join(sorted(ALLOWED_TASK_STATUSES))}"
-            )
+            raise ValueError(f"status must be one of: {', '.join(sorted(ALLOWED_TASK_STATUSES))}")
         return self
 
 
@@ -128,7 +125,9 @@ class FlashcardBestResultPushItem(_PushItemBase):
         if self.is_delete_operation():
             return self
         if not self.topicClientId and not self.topicRemoteId:
-            raise ValueError("topicClientId or topicRemoteId is required for CREATE/UPDATE flashcard best result operations")
+            raise ValueError(
+                "topicClientId or topicRemoteId is required for CREATE/UPDATE flashcard best result operations"
+            )
         if self.questionsCount is None:
             raise ValueError("questionsCount is required for CREATE/UPDATE flashcard best result operations")
         if self.durationMs is None:
