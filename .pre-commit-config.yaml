@@ -1,10 +1,11 @@
 # LR7: checks run before every commit (`git commit`), a failing check aborts the commit.
 # Skipping is possible only explicitly: `git commit --no-verify`.
-# CI runs exactly the same hooks: `pre-commit run --all-files` (.gitlab-ci.yml, job lab7-static-analysis).
+# CI runs exactly the same hooks: `pre-commit run --all-files` (GitHub Actions job static-analysis,
+# GitLab job lab7-static-analysis).
 # Setup: `make lab7-setup` (creates .venv with server/requirements-dev.txt and installs the hook).
 default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
-exclude: ^(mobile-app/|.*/reports/)
+exclude: ^(.*/reports/|mobile-app/(.*/)?(build|\.gradle|\.kotlin)/)
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -46,3 +47,10 @@ repos:
         entry: tools/venv-run.sh python tools/complexity_check.py
         language: system
         types: [python]
+
+      # Kotlin (mobile-app): runs only when *.kt / *.kts files are committed. Needs Java 17+ or Docker.
+      - id: detekt
+        name: "detekt + ktlint (Kotlin): cyclomatic complexity <= 10, code style"
+        entry: tools/detekt.sh
+        language: system
+        files: ^mobile-app/.*\.kts?$

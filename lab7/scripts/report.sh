@@ -16,8 +16,11 @@ rc=0
 "$V/radon" cc -j "${PY_PATHS[@]}" -e 'mobile-app/*,*/reports/*' > "$OUT/radon-cc.json"
 "$V/radon" hal -f -j "${PY_PATHS[@]}" -e 'mobile-app/*,*/reports/*' > "$OUT/radon-halstead.json"
 "$V/radon" mi -s "${PY_PATHS[@]}" -e 'mobile-app/*,*/reports/*' > "$OUT/radon-mi.txt"
+# Kotlin (mobile-app): detekt.html / .sarif / .txt / .xml
+DETEKT_REPORTS="$OUT" bash tools/detekt.sh > "$OUT/detekt.log" 2>&1 || rc=1
 tail -n 1 "$OUT/mypy.txt"
 tail -n 1 "$OUT/complexity.txt"
 grep -E "^Average complexity" "$OUT/radon-cc.txt" || true
+if [[ -s "$OUT/detekt.txt" ]]; then echo "detekt: $(wc -l < "$OUT/detekt.txt") finding(s)"; else echo "detekt: no findings"; fi
 echo "Reports: $ROOT/$OUT"
 exit "$rc"

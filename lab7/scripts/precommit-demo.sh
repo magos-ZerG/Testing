@@ -7,7 +7,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 [[ -x "$ROOT/.venv/bin/pre-commit" ]] || { echo "Run 'make lab7-setup' first" >&2; exit 1; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-rsync -a --exclude .venv --exclude .git --exclude mobile-app --exclude .mypy_cache --exclude .ruff_cache "$ROOT/" "$WORK/"
+rsync -a --exclude .venv --exclude .git --exclude .mypy_cache --exclude .ruff_cache \
+  --exclude build/ --exclude .gradle/ --exclude .kotlin/ --exclude "*/reports/*" "$ROOT/" "$WORK/"
 ln -s "$ROOT/.venv" "$WORK/.venv"
 cd "$WORK"
 git init -q -b main && git config user.name "LR7 demo" && git config user.email "demo@example.invalid"
@@ -39,6 +40,20 @@ git add server/app/utils/grading.py && try_commit "Add grading"
 step "4. Code style violations (unused import, formatting)"
 printf 'import os\ndef grade( score:int )->str :\n    return "A" if score>90 else "B"\n' > server/app/utils/grading.py
 git add server/app/utils/grading.py && try_commit "Add grading"
+
+step "4b. Kotlin (mobile-app): a function with cyclomatic complexity 11"
+K=mobile-app/domain/src/main/java/com/z23u184/studymate/domain/Grading.kt
+python3 - "$K" <<'PY'
+import sys
+lines = ["package com.z23u184.studymate.domain", "", "fun grade(score: Int): String {"]
+for limit, mark in [(95, "A+"), (90, "A"), (85, "B+"), (80, "B"), (75, "C+"), (70, "C"), (65, "D+"), (60, "D"),
+                    (55, "E"), (50, "E-")]:
+    lines += [f"    if (score > {limit}) return \"{mark}\""]
+lines += ['    return "F"', "}"]
+open(sys.argv[1], "w").write("\n".join(lines) + "\n")
+PY
+git add "$K" && try_commit "Add Kotlin grading"
+git rm -q --cached "$K" && rm -f "$K"
 
 step "5. The same broken file with --no-verify"
 git commit -q --no-verify -m "Add grading (checks skipped on purpose)" && echo ">>> COMMIT CREATED with --no-verify: $(git log --oneline -1)"

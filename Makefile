@@ -13,7 +13,7 @@ export LAB2_GRADLE_CACHE_VOLUME
         lab4-ramp-app lab4-stress-app lab4-soak-app \
         lab5 lab5-2fa lab5-lockout lab5-recovery lab5-rotation lab5-otp-ttl lab5-devices lab5-demo-up lab5-demo-down lab5-secrets-init \
         lab6-up lab6-down lab6-run lab6-ramp lab6-stress lab6-soak lab6-all lab6-compare lab6-dashboard lab6-report-open lab6-import-bdd-traces \
-        lab7-setup lab7-check lab7-lint lab7-format lab7-types lab7-complexity lab7-report lab7-demo lab5-secrets-status lab5-report-open
+        lab7-setup lab7-check lab7-lint lab7-format lab7-types lab7-complexity lab7-kotlin lab7-kotlin-fix lab7-report lab7-demo lab5-secrets-status lab5-report-open
 
 help:
 	@printf '%s\n' \
@@ -64,6 +64,7 @@ help:
 	  '  make lab7-setup       - .venv with the toolchain, git init (if needed), install the pre-commit hook' \
 	  '  make lab7-check       - all checks exactly as the hook / CI run them (pre-commit run --all-files)' \
 	  '  make lab7-lint / lab7-format / lab7-types / lab7-complexity - one check' \
+	  '  make lab7-kotlin      - detekt + ktlint for mobile-app (Kotlin); lab7-kotlin-fix applies ktlint fixes' \
 	  '  make lab7-report      - metrics reports to lab7/reports (CC, Halstead, MI, mypy, Code Quality)' \
 	  '  make lab7-demo        - show that a failing commit is rejected and --no-verify bypasses it' \
 	  '' \
@@ -258,6 +259,13 @@ lab7-types:
 
 lab7-complexity:
 	@$(LAB7_VENV)/bin/python tools/complexity_check.py --top 10
+
+lab7-kotlin:
+	@bash tools/detekt.sh
+
+lab7-kotlin-fix:
+	@DETEKT_FIX=1 bash tools/detekt.sh || true
+	@bash tools/detekt.sh
 
 lab7-report:
 	@bash lab7/scripts/report.sh

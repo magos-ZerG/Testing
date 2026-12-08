@@ -9,11 +9,15 @@ permissions:
 jobs:
   static-analysis:
     # LR7: the same checks as the local pre-commit hook (.pre-commit-config.yaml), BEFORE any build or test:
-    # ruff (PEP 8, pyflakes, isort, bugbear, McCabe <= 10), ruff format, mypy, radon (CC <= 10, Halstead, MI).
+    # Python: ruff (PEP 8, pyflakes, isort, bugbear, McCabe <= 10), ruff format, mypy, radon (CC <= 10, Halstead, MI).
+    # Kotlin (mobile-app): detekt + ktlint rules (CC <= 10, code style).
     # Every other job depends on this one: if a check fails, no build or test runs.
-    name: "Static analysis / ruff + mypy + radon (LR7)"
+    name: "Static analysis / ruff + mypy + radon + detekt (LR7)"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write   # detekt SARIF -> code scanning
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,11 +29,19 @@ jobs:
           cache: pip
           cache-dependency-path: server/requirements*.txt
 
-      - name: Cache pre-commit environments
+      - name: Set up Java 21 (detekt)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache pre-commit environments and detekt
         uses: actions/cache@v4
         with:
-          path: ~/.cache/pre-commit
-          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+          path: |
+            ~/.cache/pre-commit
+            ~/.cache/studymate-detekt
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml', 'tools/detekt.sh') }}
 
       - name: Install the toolchain
         run: |
@@ -54,7 +66,21 @@ jobs:
             cat lab7/reports/complexity.txt
             echo '```'
             echo "mypy: $(tail -n 1 lab7/reports/mypy.txt)"
+            if [[ -s lab7/reports/detekt.txt ]]; then
+              echo '#### detekt (Kotlin)'; echo '```'; cat lab7/reports/detekt.txt; echo '```'
+            else
+              echo 'detekt (Kotlin): no findings'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # detekt findings as code-scanning alerts (inline in the PR); needs GitHub code scanning on the repository.
+      - name: Upload detekt SARIF
+        if: ${{ always() && hashFiles('lab7/reports/detekt.sarif') != '' }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: lab7/reports/detekt.sarif
+          category: detekt
 
       - name: Upload static analysis reports
         if: ${{ always() }}
