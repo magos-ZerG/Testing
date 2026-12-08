@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     auth_recovery_ttl_seconds: int = 900
     auth_password_max_age_days: int = 90  # 0 disables planned password rotation
     auth_password_change_ttl_seconds: int = 600
+    # Trusted devices (OWASP "device cookies"): failed attempts are counted per trusted device and,
+    # separately, for all unknown devices together, so a lockout caused by a stranger who only knows
+    # the e-mail does not block devices the owner has already signed in from. 0 disables device trust.
+    auth_device_trust_days: int = 30
+    auth_device_cookie_secure: bool = True
 
     # Service API for technical (test) users. Empty value disables the admin API.
     admin_api_token: str = ""
@@ -112,6 +117,7 @@ class Settings(BaseSettings):
     @field_validator(
         "auth_max_failed_login_attempts",
         "auth_password_max_age_days",
+        "auth_device_trust_days",
     )
     @classmethod
     def validate_non_negative(cls, value: int) -> int:

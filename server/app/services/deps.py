@@ -14,6 +14,7 @@ from app.repositories.mongo.sync_repository import MongoSyncRepository
 from app.repositories.mongo.user_repository import (
     MongoAuthChallengeRepository,
     MongoRefreshTokenRepository,
+    MongoTrustedDeviceRepository,
     MongoUserRepository,
 )
 from app.repositories.protocols import (
@@ -21,6 +22,7 @@ from app.repositories.protocols import (
     AuthChallengeRepository,
     RefreshTokenRepository,
     SyncRepository,
+    TrustedDeviceRepository,
     UserRepository,
 )
 from app.repositories.sql.attachment_repository import SqlAttachmentRepository
@@ -28,11 +30,12 @@ from app.repositories.sql.sync_repository import SqlSyncRepository
 from app.repositories.sql.user_repository import (
     SqlAuthChallengeRepository,
     SqlRefreshTokenRepository,
+    SqlTrustedDeviceRepository,
     SqlUserRepository,
 )
 from app.services.admin_service import AdminService
 from app.services.attachment_service import AttachmentService
-from app.services.auth_service import HTTP_423_LOCKED, AuthService
+from app.services.auth_service import AuthService
 from app.services.mail_service import Mailer, get_mailer
 from app.services.sync_service import SyncService
 
@@ -58,6 +61,12 @@ def get_auth_challenge_repository(db: Any = Depends(get_db)) -> AuthChallengeRep
     return SqlAuthChallengeRepository(db)
 
 
+def get_trusted_device_repository(db: Any = Depends(get_db)) -> TrustedDeviceRepository:
+    if settings.database_backend == "mongodb":
+        return MongoTrustedDeviceRepository(db)
+    return SqlTrustedDeviceRepository(db)
+
+
 def get_sync_repository(db: Any = Depends(get_db)) -> SyncRepository:
     if settings.database_backend == "mongodb":
         return MongoSyncRepository(db)
@@ -75,12 +84,16 @@ def get_auth_service(
     refresh_tokens: RefreshTokenRepository = Depends(get_refresh_token_repository),
     challenges: AuthChallengeRepository = Depends(get_auth_challenge_repository),
     mailer: Mailer = Depends(get_mailer),
+    devices: TrustedDeviceRepository = Depends(get_trusted_device_repository),
 ) -> AuthService:
-    return AuthService(users, refresh_tokens, challenges, mailer)
+    return AuthService(users, refresh_tokens, challenges, mailer, devices)
 
 
-def get_admin_service(users: UserRepository = Depends(get_user_repository)) -> AdminService:
-    return AdminService(users)
+def get_admin_service(
+    users: UserRepository = Depends(get_user_repository),
+    devices: TrustedDeviceRepository = Depends(get_trusted_device_repository),
+) -> AdminService:
+    return AdminService(users, devices)
 
 
 def get_sync_service(repository: SyncRepository = Depends(get_sync_repository)) -> SyncService:
@@ -117,10 +130,7 @@ def get_current_user(
         logger.warning("Authorization failed: user not found | user_id=%s", payload.get("sub"))
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
 
-    if getattr(user, "locked_at", None) is not None:
-        logger.warning("Authorization failed: account is locked | user_id=%s", user.id)
-        raise HTTPException(status_code=HTTP_423_LOCKED, detail="Account locked")
-
+    # A lock only closes sign-in from unknown devices; issued tokens stay valid (see AuthService).
     bind_user_context(user_id=str(user.id), user_email=str(user.email))
     logger.debug("Authorization resolved current user")
     return user

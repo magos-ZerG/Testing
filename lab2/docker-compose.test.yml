@@ -24,7 +24,7 @@ services:
       JWT_SECRET: 'lab2_isolated_testing_only_signing_secret_please_never_use_in_production'
       FILE_STORAGE_DIR: /tmp/lab2-files
       LOG_FILE_PATH: /tmp/lab2-api.log
-      # LR5 hardening is opt-out here: LR2 tests cover the pre-LR5 single-step login contract.
+      # LR5 hardening is opt-out here: LR2 tests (and the Android app E2E) cover the single-step login contract.
       AUTH_TWO_FACTOR_ENABLED: 'false'
       AUTH_MAX_FAILED_LOGIN_ATTEMPTS: '0'
       AUTH_PASSWORD_MAX_AGE_DAYS: '0'
@@ -55,10 +55,14 @@ services:
       JWT_SECRET: 'lab2_isolated_testing_only_signing_secret_please_never_use_in_production'
       FILE_STORAGE_DIR: /tmp/lab2-files
       LOG_FILE_PATH: /tmp/lab2-test.log
-      # LR5 hardening is opt-out here: LR2 tests cover the pre-LR5 single-step login contract.
       AUTH_TWO_FACTOR_ENABLED: 'false'
       AUTH_MAX_FAILED_LOGIN_ATTEMPTS: '0'
       AUTH_PASSWORD_MAX_AGE_DAYS: '0'
+      # Runs as the desktop/CI user (see lab2/scripts/host-user.sh): nothing in the project becomes root-owned.
+      HOME: /tmp
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTEST_ADDOPTS: -p no:cacheprovider
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:
       # :z marks source files as shared between container processes under Fedora SELinux.
       - ..:/workspace:z
@@ -72,20 +76,26 @@ services:
       context: ..
       dockerfile: lab2/Dockerfile.android-runner
     working_dir: /workspace/mobile-app
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:
       - ..:/workspace:z
-      # Share Gradle distributions/dependencies between otherwise isolated test runs.
-      - gradle-cache:/root/.gradle
+      # Local runs: persistent Docker volume; GitHub Actions: cached host directory (LAB2_GRADLE_CACHE_MOUNT).
+      - ${LAB2_GRADLE_CACHE_MOUNT:-gradle-cache}:/gradle-home
     network_mode: host
     environment:
-        GRADLE_USER_HOME: /root/.gradle
-        ADB_SERVER_SOCKET: tcp:127.0.0.1:5037
+      GRADLE_USER_HOME: /gradle-home
+      HOME: /gradle-home/home
+      ANDROID_USER_HOME: /gradle-home/android
+      ADB_SERVER_SOCKET: ${ADB_SERVER_SOCKET:-tcp:127.0.0.1:5037}
     profiles: [android]
 
   report:
     build:
       context: ..
       dockerfile: lab2/Dockerfile.report
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
     volumes:
       - ./reports:/reports:z
     profiles: [report]
@@ -98,16 +108,14 @@ services:
     cap_add:
       - NET_RAW
       - NET_ADMIN
-    volumes:
-      - ./reports:/reports:z
-    command: ["tcpdump", "-i", "any", "-s", "0", "-U", "-w", "/reports/lab2-e2e.pcap", "tcp", "port", "8000"]
+    # tcpdump needs root inside the container, so it writes into the container only; the scripts copy
+    # the file out with `docker compose cp`, which creates it as the desktop/CI user.
+    command: ["tcpdump", "-i", "any", "-s", "0", "-U", "-w", "/tmp/lab2-e2e.pcap", "tcp", "port", "8000"]
     depends_on:
       api:
         condition: service_healthy
     profiles: [capture]
 
-# External prevents `docker compose down --volumes` from removing this shared cache.
-# The runner creates it on first use (`docker volume create`). Test DB/storage stay temporary.
 volumes:
   gradle-cache:
     external: true

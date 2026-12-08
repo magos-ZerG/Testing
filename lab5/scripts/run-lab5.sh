@@ -9,8 +9,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LAB5="$ROOT/lab5"
 REPORTS="$LAB5/reports"
 export COMPOSE_PROJECT_NAME="studymate_lab5_${CI_JOB_ID:-$(date +%s)_$$}"
-export LAB5_UID="${LAB5_UID:-$(id -u)}" LAB5_GID="${LAB5_GID:-$(id -g)}"
+# shellcheck source=../../lab2/scripts/host-user.sh
+source "$ROOT/lab2/scripts/host-user.sh"
+export LAB5_UID="${LAB5_UID:-$HOST_UID}" LAB5_GID="${LAB5_GID:-$HOST_GID}"
 compose() { docker compose -f "$LAB5/docker-compose.e2e.yml" "$@"; }
+repair_ownership "$REPORTS"
 
 # ------------------------------------------------------------------ secrets
 # Priority: environment (GitHub Actions secrets / GitLab CI masked variables) -> OS keyring -> ephemeral.
@@ -60,7 +63,14 @@ leak_check() {
     echo "ERROR: JWT access token found in $REPORTS" >&2
     leaked=1
   fi
-  if [[ "$leaked" == 0 ]]; then echo 'Secret leak check: OK (no secret values in reports)'; fi
+  if [[ "$leaked" == 0 ]]; then
+    echo 'Secret leak check: OK (no secret values in reports)'
+  elif [[ -n "${CI:-}" ]]; then
+    # CI uploads reports as artifacts even for failed jobs: never publish a leaked secret.
+    find "$REPORTS" -mindepth 1 -delete
+    echo 'Reports removed by run-lab5.sh: a secret value was found in them.' > "$REPORTS/SECRET-LEAK.txt"
+    echo 'ERROR: reports wiped to keep the leaked value out of CI artifacts' >&2
+  fi
   return "$leaked"
 }
 
@@ -69,11 +79,13 @@ finalize() {
   trap - EXIT INT TERM
   compose logs --no-color api api-short-otp > "$REPORTS/api.log" 2>&1 || :
   compose down --volumes --remove-orphans >/dev/null 2>&1 || :
+  python3 "$LAB5/scripts/allure_suites.py" "$REPORTS/allure-results" || :
   if ! compose run --build --rm --no-deps report; then
     echo 'WARNING: Allure HTML generation failed; JUnit/raw Allure results are preserved' >&2
   fi
   compose down --volumes --remove-orphans >/dev/null 2>&1 || :
   leak_check || status=1
+  repair_ownership "$REPORTS"  # under sudo, tee/compose logs above create root-owned files
   if [[ "$status" == 0 ]]; then
     printf '\nLR5 BDD E2E PASSED. Reports: %s\n' "$REPORTS"
   else

@@ -1,9 +1,12 @@
 """Thin HTTP clients for the StudyMate public API and the technical-user service API."""
 from __future__ import annotations
 
+from http.cookiejar import DefaultCookiePolicy
+
 import requests
 
 TIMEOUT = 20
+DEVICE_COOKIE = "studymate_device"
 
 
 class StudyMateApi:
@@ -11,18 +14,28 @@ class StudyMateApi:
         self.base_url = base_url.rstrip("/")
         self.http = requests.Session()
         self.http.headers["User-Agent"] = "studymate-lab5-bdd"
+        # Cookies are never stored automatically: each step states explicitly which device
+        # (device cookie) a request comes from, so scenarios cannot leak trust into each other.
+        self.http.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
         self.run_id = run_id
 
     def _url(self, path: str) -> str:
         return f"{self.base_url}{path}"
 
-    def get(self, path: str, token: str | None = None) -> requests.Response:
+    @staticmethod
+    def _headers(token: str | None, device: str | None) -> dict:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
-        return self.http.get(self._url(path), headers=headers, timeout=TIMEOUT)
+        if device:
+            headers["Cookie"] = f"{DEVICE_COOKIE}={device}"
+        return headers
 
-    def post(self, path: str, body: dict | None = None, token: str | None = None) -> requests.Response:
-        headers = {"Authorization": f"Bearer {token}"} if token else {}
-        return self.http.post(self._url(path), json=body or {}, headers=headers, timeout=TIMEOUT)
+    def get(self, path: str, token: str | None = None, device: str | None = None) -> requests.Response:
+        return self.http.get(self._url(path), headers=self._headers(token, device), timeout=TIMEOUT)
+
+    def post(
+        self, path: str, body: dict | None = None, token: str | None = None, device: str | None = None
+    ) -> requests.Response:
+        return self.http.post(self._url(path), json=body or {}, headers=self._headers(token, device), timeout=TIMEOUT)
 
 
 class AdminApi:

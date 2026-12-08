@@ -80,7 +80,7 @@ class MongoUserRepository:
     def delete_with_data(self, user_id: str) -> None:
         for name in (
             "flashcard_best_results", "attachments", "task_solutions", "tasks", "topics",
-            "refresh_tokens", "auth_challenges",
+            "refresh_tokens", "auth_challenges", "trusted_devices",
         ):
             self.db[name].delete_many({"user_id": user_id})
         self.db.users.delete_one({"id": user_id})
@@ -165,3 +165,56 @@ class MongoAuthChallengeRepository:
 
     def release(self) -> None:
         return None
+
+
+class MongoTrustedDeviceRepository:
+    def __init__(self, db: Database):
+        self.db = db
+
+    def create(self, *, user_id: str, token_hash: str, expires_at: datetime, now: datetime):
+        device = {
+            "id": new_id(),
+            "user_id": user_id,
+            "token_hash": token_hash,
+            "failed_attempts": 0,
+            "created_at": now,
+            "last_used_at": now,
+            "expires_at": expires_at,
+            "revoked_at": None,
+        }
+        self.db.trusted_devices.insert_one(device)
+        return document_to_object(device)
+
+    def get_active(self, *, token_hash: str, user_id: str, now: datetime):
+        return document_to_object(
+            self.db.trusted_devices.find_one(
+                {"token_hash": token_hash, "user_id": user_id, "revoked_at": None, "expires_at": {"$gt": now}}
+            )
+        )
+
+    def register_failed_attempt(self, device_id: str, *, max_attempts: int, now: datetime) -> tuple[int, bool]:
+        doc = self.db.trusted_devices.find_one_and_update(
+            {"id": device_id}, {"$inc": {"failed_attempts": 1}}, return_document=ReturnDocument.AFTER
+        )
+        attempts = int(doc["failed_attempts"])
+        revoked = doc.get("revoked_at") is not None
+        if not revoked and attempts >= max_attempts:
+            self.db.trusted_devices.update_one({"id": device_id, "revoked_at": None}, {"$set": {"revoked_at": now}})
+            revoked = True
+        return attempts, revoked
+
+    def mark_used(self, device_id: str, *, expires_at: datetime, now: datetime) -> None:
+        self.db.trusted_devices.update_one(
+            {"id": device_id}, {"$set": {"failed_attempts": 0, "last_used_at": now, "expires_at": expires_at}}
+        )
+
+    def revoke_all_for_user(self, user_id: str, revoked_at: datetime) -> int:
+        result = self.db.trusted_devices.update_many(
+            {"user_id": user_id, "revoked_at": None}, {"$set": {"revoked_at": revoked_at}}
+        )
+        return int(result.modified_count)
+
+    def count_active_for_user(self, user_id: str, now: datetime) -> int:
+        return int(
+            self.db.trusted_devices.count_documents({"user_id": user_id, "revoked_at": None, "expires_at": {"$gt": now}})
+        )

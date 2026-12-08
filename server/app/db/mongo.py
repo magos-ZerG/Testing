@@ -27,6 +27,8 @@ def init_mongo_indexes() -> None:
     db.refresh_tokens.create_index([("expires_at", ASCENDING)])
     db.auth_challenges.create_index([("id", ASCENDING)], unique=True)
     db.auth_challenges.create_index([("user_id", ASCENDING), ("purpose", ASCENDING)])
+    db.trusted_devices.create_index([("token_hash", ASCENDING)], unique=True)
+    db.trusted_devices.create_index([("user_id", ASCENDING)])
 
     for name in ("topics", "tasks", "task_solutions", "attachments", "flashcard_best_results"):
         db[name].create_index([("user_id", ASCENDING), ("client_id", ASCENDING)], unique=True)

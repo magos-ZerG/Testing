@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from app.api.route_logging import LoggedRoute
 from app.core.config import settings
 from app.schemas.auth import PasswordAgeRequest, TechnicalUserCreateRequest, TechnicalUserResponse
-from app.services.admin_service import AdminService, technical_user_view
+from app.services.admin_service import AdminService
 from app.services.deps import get_admin_service
 
 logger = logging.getLogger(__name__)
@@ -31,17 +31,17 @@ router = APIRouter(
 
 @router.post("", response_model=TechnicalUserResponse, status_code=status.HTTP_201_CREATED)
 def create_technical_user(payload: TechnicalUserCreateRequest, admin: AdminService = Depends(get_admin_service)):
-    return technical_user_view(admin.create_technical_user(str(payload.email), payload.password))
+    return admin.view(admin.create_technical_user(str(payload.email), payload.password))
 
 
 @router.get("/{user_id}", response_model=TechnicalUserResponse)
 def get_technical_user(user_id: str, admin: AdminService = Depends(get_admin_service)):
-    return technical_user_view(admin.get_technical_user(user_id))
+    return admin.view(admin.get_technical_user(user_id))
 
 
 @router.post("/{user_id}/password-age", response_model=TechnicalUserResponse)
 def set_password_age(user_id: str, payload: PasswordAgeRequest, admin: AdminService = Depends(get_admin_service)):
-    return technical_user_view(admin.set_password_age(user_id, payload.days))
+    return admin.view(admin.set_password_age(user_id, payload.days))
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

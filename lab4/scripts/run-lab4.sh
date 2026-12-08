@@ -73,7 +73,7 @@ run_scenario() {
   # Глобальные: нужны EXIT-trap'у после выхода из функции.
   project="lab4_${testid//[^a-zA-Z0-9]/_}"
   sut=(docker compose -p "$project" -f docker-compose.sut.yml)
-  export LAB4_TESTID="$testid" SCENARIO="$scenario" LAB4_UID="$(id -u)" LAB4_GID="$(id -g)"
+  export LAB4_TESTID="$testid" SCENARIO="$scenario" LAB4_UID="${SUDO_UID:-$(id -u)}" LAB4_GID="${SUDO_GID:-$(id -g)}"
   # Приложение на эмуляторе ходит на 10.0.2.2:8000 = 127.0.0.1:8000 хоста.
   [[ "${APP:-0}" == 1 ]] && export LAB4_API_PORT="${LAB4_API_PORT:-8000}"
   mkdir -p "reports/$testid"

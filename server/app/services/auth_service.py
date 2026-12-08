@@ -1,4 +1,5 @@
 import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
@@ -16,7 +17,12 @@ from app.core.security import (
     verify_password,
 )
 from app.repositories.errors import RepositoryConflictError
-from app.repositories.protocols import AuthChallengeRepository, RefreshTokenRepository, UserRepository
+from app.repositories.protocols import (
+    AuthChallengeRepository,
+    RefreshTokenRepository,
+    TrustedDeviceRepository,
+    UserRepository,
+)
 from app.schemas.auth import LoginRequest, RegisterRequest
 from app.services.mail_service import Mailer
 from app.utils.ids import new_id
@@ -28,6 +34,12 @@ PURPOSE_RECOVERY = "recovery"
 PURPOSE_PASSWORD_CHANGE = "password_change"
 
 HTTP_423_LOCKED = 423
+
+# Device cookie: the route sets/reads it; the service only sees the raw value.
+DEVICE_COOKIE_NAME = "studymate_device"
+DEVICE_COOKIE_PATH = "/api/v1/auth"
+# Internal key of a login result: the route moves it into Set-Cookie and drops it from the JSON body.
+ISSUED_DEVICE_TOKEN = "_device_token"
 
 # Same bcrypt cost for unknown e-mails: response time does not reveal whether an account exists.
 _DUMMY_PASSWORD_HASH = hash_password("studymate-timing-equalizer")
@@ -79,11 +91,13 @@ class AuthService:
         refresh_tokens: RefreshTokenRepository,
         challenges: AuthChallengeRepository | None = None,
         mailer: Mailer | None = None,
+        devices: TrustedDeviceRepository | None = None,
     ):
         self.users = users
         self.refresh_tokens = refresh_tokens
         self.challenges = challenges
         self.mailer = mailer
+        self.devices = devices
 
     # ------------------------------------------------------------------ registration
     def register_user(self, payload: RegisterRequest):
@@ -101,7 +115,7 @@ class AuthService:
         return user
 
     # ------------------------------------------------------------------ login, step 1
-    def login_user(self, payload: LoginRequest) -> dict:
+    def login_user(self, payload: LoginRequest, device_token: str | None = None) -> dict:
         email = normalize_email(str(payload.email))
         bind_extra_context(email=email)
         user = self.users.get_by_email(email)
@@ -111,12 +125,14 @@ class AuthService:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_INVALID_CREDENTIALS)
 
         bind_user_context(user_id=str(user.id), user_email=str(user.email))
-        if user.locked_at is not None:
-            logger.warning("Login rejected: account is locked")
+        device = self._trusted_device(user, device_token)
+        # The lock closes sign-in from unknown devices only; trusted devices keep their own counters.
+        if device is None and user.locked_at is not None:
+            logger.warning("Login rejected: account is locked for unknown devices")
             raise _locked()
 
         if not verify_password(payload.password, user.password_hash):
-            self._register_failure(user, reason="invalid password")
+            self._register_failure(user, device, reason="invalid password")
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_INVALID_CREDENTIALS)
 
         if not settings.auth_two_factor_enabled:
@@ -131,7 +147,11 @@ class AuthService:
             f"Код действует {settings.auth_otp_ttl_seconds // 60} мин. и может быть использован один раз.\n"
             "Если вы не пытались войти, срочно смените пароль.",
         )
-        logger.info("Password accepted, second factor required | challenge_id=%s", challenge.id)
+        logger.info(
+            "Password accepted, second factor required | challenge_id=%s | trusted_device=%s",
+            challenge.id,
+            device is not None,
+        )
         return {
             "status": "otp_required",
             "channel": "email",
@@ -140,7 +160,7 @@ class AuthService:
         }
 
     # ------------------------------------------------------------------ login, step 2
-    def verify_login_code(self, challenge_id: str, code: str) -> dict:
+    def verify_login_code(self, challenge_id: str, code: str, device_token: str | None = None) -> dict:
         bind_extra_context(challenge_id=challenge_id)
         now = _now()
         challenge = self._require_challenges().get_for_update(challenge_id)
@@ -151,9 +171,10 @@ class AuthService:
 
         user = self.users.get_by_id(challenge.user_id)
         bind_user_context(user_id=str(user.id), user_email=str(user.email))
-        if user.locked_at is not None:
+        device = self._trusted_device(user, device_token)
+        if device is None and user.locked_at is not None:
             self.challenges.consume(challenge, now)
-            logger.warning("2FA rejected: account is locked")
+            logger.warning("2FA rejected: account is locked for unknown devices")
             raise _locked()
 
         if not one_time_secret_matches(challenge.id, code.strip(), challenge.code_hash):
@@ -163,12 +184,12 @@ class AuthService:
             logger.warning(
                 "2FA rejected: invalid code | attempt=%s/%s", attempts, settings.auth_otp_max_attempts
             )
-            self._register_failure(user, reason="invalid second factor code")
+            self._register_failure(user, device, reason="invalid second factor code")
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_INVALID_CODE)
 
         self.challenges.consume(challenge, now)
         logger.info("Second factor accepted")
-        return self._complete_authentication(user)
+        return self._complete_authentication(user, device=device, device_token=device_token)
 
     # ------------------------------------------------------------------ planned rotation
     def change_expired_password(self, raw_ticket: str, new_password: str) -> dict:
@@ -184,9 +205,6 @@ class AuthService:
 
         user = self.users.get_by_id(challenge.user_id)
         bind_user_context(user_id=str(user.id), user_email=str(user.email))
-        if user.locked_at is not None:
-            self.challenges.release()
-            raise _locked()
         if verify_password(new_password, user.password_hash):
             self.challenges.release()
             logger.warning("Expired password change rejected: same password")
@@ -261,10 +279,12 @@ class AuthService:
         self.users.update_password(user.id, password_hash=hash_password(new_password), changed_at=now)
         self.users.unlock(user.id)
         revoked = self.refresh_tokens.revoke_all_for_user(user.id, now)
+        self._revoke_devices(user.id, now)
         self._send(
             user.email,
             "Доступ к StudyMate восстановлен",
-            "Пароль изменён, блокировка учётной записи снята, все прежние сессии завершены.\n"
+            "Пароль изменён, блокировка учётной записи снята, все прежние сессии завершены, "
+            "доверие ко всем устройствам отозвано.\n"
             "Если это сделали не вы, немедленно обратитесь в поддержку.",
         )
         logger.info("Account recovered and unlocked | revoked_sessions=%s", revoked)
@@ -284,12 +304,8 @@ class AuthService:
                 rollback()
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
 
-        user = self.users.get_by_id(record.user_id)
-        if user is not None and getattr(user, "locked_at", None) is not None:
-            self.refresh_tokens.revoke(record, now)
-            logger.warning("Refresh token rejected: account is locked")
-            raise _locked()
-
+        # A lock does not end existing sessions: it only closes sign-in from unknown devices,
+        # otherwise anyone who knows the e-mail could log the owner out at will.
         access_token = create_access_token(record.user_id)
         new_refresh_token = create_refresh_token()
         self.refresh_tokens.revoke(record, now)
@@ -344,29 +360,66 @@ class AuthService:
             now=now,
         )
 
-    def _register_failure(self, user, *, reason: str) -> None:
-        """Counts a failed authentication factor; raises 423 when the limit locks the account."""
+    def _trusted_device(self, user, raw_token: str | None):
+        """The user's active trusted device for this cookie, or None (no/unknown/foreign/expired cookie)."""
+        if not raw_token or self.devices is None or settings.auth_device_trust_days <= 0:
+            return None
+        device = self.devices.get_active(token_hash=hash_refresh_token(raw_token), user_id=user.id, now=_now())
+        if device is None:
+            logger.info("Device cookie ignored: unknown, revoked, expired or issued to another user")
+        return device
+
+    def _revoke_devices(self, user_id: str, now: datetime) -> None:
+        if self.devices is not None:
+            revoked = self.devices.revoke_all_for_user(user_id, now)
+            logger.info("Trusted devices revoked | count=%s", revoked)
+
+    def _register_failure(self, user, device=None, *, reason: str) -> None:
+        """Counts a failed authentication factor; raises 423 when a limit is reached.
+
+        Trusted device -> its own counter; the limit revokes trust in that device only.
+        Unknown device -> the shared counter on the user; the limit locks sign-in from unknown devices.
+        Existing sessions are never ended by a lock.
+        """
         limit = settings.auth_max_failed_login_attempts
         if limit <= 0:
             logger.warning("Authentication failure (lockout disabled) | reason=%s", reason)
             return
-        attempts, locked = self.users.register_failed_login(user.id, max_attempts=limit, now=_now())
+        now = _now()
+        if device is not None:
+            attempts, revoked = self.devices.register_failed_attempt(device.id, max_attempts=limit, now=now)
+            logger.warning(
+                "Authentication failure on trusted device | reason=%s | device_id=%s | attempt=%s/%s",
+                reason, device.id, attempts, limit,
+            )
+            if revoked:
+                logger.warning("Trusted device revoked after %s failed attempts | device_id=%s", attempts, device.id)
+                raise _locked()
+            return
+
+        attempts, locked = self.users.register_failed_login(user.id, max_attempts=limit, now=now)
         logger.warning("Authentication failure | reason=%s | attempt=%s/%s", reason, attempts, limit)
         if locked:
-            revoked = self.refresh_tokens.revoke_all_for_user(user.id, _now())
-            logger.warning("Account locked after %s failed attempts | revoked_sessions=%s", attempts, revoked)
+            logger.warning("Sign-in from unknown devices locked after %s failed attempts", attempts)
             if attempts == limit:  # notify once, at the moment of locking
                 self._send(
                     user.email,
                     "Учётная запись StudyMate заблокирована",
-                    f"Зафиксировано {attempts} неудачных попыток входа подряд, учётная запись заблокирована.\n"
-                    "Чтобы восстановить доступ, запросите код восстановления в приложении "
+                    f"Зафиксировано {attempts} неудачных попыток входа подряд с неизвестных устройств, "
+                    "вход с новых устройств заблокирован.\n"
+                    "На устройствах, где вы уже входили в StudyMate, вход и текущие сессии продолжают работать.\n"
+                    "Если это были не вы, смените пароль. Чтобы снять блокировку, запросите код восстановления "
                     "(«Забыли пароль?») и задайте новый пароль.",
                 )
             raise _locked()
 
-    def _complete_authentication(self, user, legacy_response: bool = False) -> dict:
-        self.users.reset_failed_logins(user.id)
+    def _complete_authentication(
+        self, user, legacy_response: bool = False, device=None, device_token: str | None = None
+    ) -> dict:
+        # A success resets the counter of the channel it came through: the trusted device's own one,
+        # or the shared one of unknown devices. The lock itself is lifted only by recovery.
+        if device is None:
+            self.users.reset_failed_logins(user.id)
         if password_expired(user):
             ticket_secret = create_refresh_token()
             challenge = self._new_challenge(
@@ -391,12 +444,34 @@ class AuthService:
         logger.info("User logged in")
         tokens = {"accessToken": access_token, "refreshToken": refresh_token, "tokenType": "bearer"}
         # 2FA disabled: keep the exact pre-LR5 response shape for existing clients.
-        return tokens if legacy_response else {"status": "authenticated", **tokens}
+        if legacy_response:
+            return tokens
+        result = {"status": "authenticated", **tokens}
+        issued = self._trust_device(user, device, device_token)
+        if issued:
+            result[ISSUED_DEVICE_TOKEN] = issued
+        return result
+
+    def _trust_device(self, user, device, device_token: str | None) -> str | None:
+        """After a full sign-in: prolongs the presented trusted device or registers a new one."""
+        if self.devices is None or settings.auth_device_trust_days <= 0:
+            return None
+        now = _now()
+        expires_at = now + timedelta(days=settings.auth_device_trust_days)
+        if device is not None:
+            self.devices.mark_used(device.id, expires_at=expires_at, now=now)
+            logger.info("Trusted device used | device_id=%s", device.id)
+            return device_token
+        raw = secrets.token_urlsafe(32)
+        created = self.devices.create(user_id=user.id, token_hash=hash_refresh_token(raw), expires_at=expires_at, now=now)
+        logger.info("New trusted device registered | device_id=%s", created.id)
+        return raw
 
     def _set_new_password(self, user, new_password: str, *, reason: str) -> None:
         now = _now()
         self.users.update_password(user.id, password_hash=hash_password(new_password), changed_at=now)
         revoked = self.refresh_tokens.revoke_all_for_user(user.id, now)
+        self._revoke_devices(user.id, now)
         self._send(
             user.email,
             "Пароль StudyMate изменён",

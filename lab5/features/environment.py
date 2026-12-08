@@ -42,12 +42,20 @@ def before_scenario(context, scenario):
     context.mail_marks = {}
     context.codes = {}
     context.pending_password = None
+    context.device = None  # device cookie of the current request; None = unknown device
+    context.devices = {}  # name from the feature -> device cookie issued to it
+    context.issued_device = None
+    context.extra_users = []  # additional technical users of the scenario (cleaned up like the main one)
 
 
 def after_scenario(context, scenario):
-    tech: TechnicalUser | None = getattr(context, "tech", None)
-    if tech is None or tech.id is None:
-        return
+    users = [getattr(context, "tech", None), *getattr(context, "extra_users", [])]
+    for tech in users:
+        if tech is not None and tech.id is not None:
+            utilise(context, tech)
+
+
+def utilise(context, tech: TechnicalUser) -> None:
     # Utilisation of the technical user + its mailbox, then proof that it is gone.
     response = context.admin.delete(tech.id)
     assert response.status_code == 204, f"Technical user cleanup failed: {response.status_code}"

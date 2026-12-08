@@ -1,11 +1,11 @@
 from datetime import datetime
 
-from sqlalchemy import case, delete, false, select, update
+from sqlalchemy import case, delete, false, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.study import Attachment, FlashcardBestResult, Task, TaskSolution, Topic
-from app.models.user import AuthChallenge, RefreshToken, User
+from app.models.user import AuthChallenge, RefreshToken, TrustedDevice, User
 from app.repositories.errors import RepositoryConflictError
 from app.utils.ids import new_id
 
@@ -76,7 +76,9 @@ class SqlUserRepository:
 
     def delete_with_data(self, user_id: str) -> None:
         """Removes the user and everything owned by them (FK order: children first)."""
-        for model in (FlashcardBestResult, Attachment, TaskSolution, Task, Topic, RefreshToken, AuthChallenge):
+        for model in (
+            FlashcardBestResult, Attachment, TaskSolution, Task, Topic, RefreshToken, AuthChallenge, TrustedDevice
+        ):
             self.db.execute(delete(model).where(model.user_id == user_id))
         self.db.execute(delete(User).where(User.id == user_id))
         self.db.commit()
@@ -171,3 +173,77 @@ class SqlAuthChallengeRepository:
     def release(self) -> None:
         """Ends a read transaction that holds a row lock without changing anything."""
         self.db.rollback()
+
+
+class SqlTrustedDeviceRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def create(self, *, user_id: str, token_hash: str, expires_at: datetime, now: datetime) -> TrustedDevice:
+        device = TrustedDevice(
+            id=new_id(), user_id=user_id, token_hash=token_hash, created_at=now, last_used_at=now, expires_at=expires_at
+        )
+        self.db.add(device)
+        self.db.commit()
+        return device
+
+    def get_active(self, *, token_hash: str, user_id: str, now: datetime) -> TrustedDevice | None:
+        return self.db.execute(
+            select(TrustedDevice).where(
+                TrustedDevice.token_hash == token_hash,
+                TrustedDevice.user_id == user_id,
+                TrustedDevice.revoked_at.is_(None),
+                TrustedDevice.expires_at > now,
+            )
+        ).scalar_one_or_none()
+
+    def register_failed_attempt(self, device_id: str, *, max_attempts: int, now: datetime) -> tuple[int, bool]:
+        """Atomic, like the user counter: returns (attempts, revoked). Reaching the limit revokes the trust."""
+        new_value = TrustedDevice.failed_attempts + 1
+        row = self.db.execute(
+            update(TrustedDevice)
+            .where(TrustedDevice.id == device_id)
+            .values(
+                failed_attempts=new_value,
+                revoked_at=case(
+                    (TrustedDevice.revoked_at.is_not(None), TrustedDevice.revoked_at),
+                    (new_value >= max_attempts, now),
+                    else_=None,
+                ),
+            )
+            .returning(TrustedDevice.failed_attempts, TrustedDevice.revoked_at)
+        ).one()
+        self.db.commit()
+        self.db.expire_all()
+        return int(row[0]), row[1] is not None
+
+    def mark_used(self, device_id: str, *, expires_at: datetime, now: datetime) -> None:
+        self.db.execute(
+            update(TrustedDevice)
+            .where(TrustedDevice.id == device_id)
+            .values(failed_attempts=0, last_used_at=now, expires_at=expires_at)
+        )
+        self.db.commit()
+
+    def revoke_all_for_user(self, user_id: str, revoked_at: datetime) -> int:
+        result = self.db.execute(
+            update(TrustedDevice)
+            .where(TrustedDevice.user_id == user_id, TrustedDevice.revoked_at.is_(None))
+            .values(revoked_at=revoked_at)
+        )
+        self.db.commit()
+        return int(result.rowcount or 0)
+
+    def count_active_for_user(self, user_id: str, now: datetime) -> int:
+        return int(
+            self.db.scalar(
+                select(func.count())
+                .select_from(TrustedDevice)
+                .where(
+                    TrustedDevice.user_id == user_id,
+                    TrustedDevice.revoked_at.is_(None),
+                    TrustedDevice.expires_at > now,
+                )
+            )
+            or 0
+        )

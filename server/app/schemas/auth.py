@@ -86,6 +86,7 @@ class AuthPolicyResponse(BaseModel):
     otpTtlSeconds: int
     recoveryTtlSeconds: int
     passwordMaxAgeDays: int
+    deviceTrustDays: int
     passwordMinLength: int = 8
 
 
@@ -106,3 +107,4 @@ class TechnicalUserResponse(BaseModel):
     failedLoginAttempts: int
     passwordChangedAt: datetime
     createdAt: datetime
+    trustedDevices: int = 0

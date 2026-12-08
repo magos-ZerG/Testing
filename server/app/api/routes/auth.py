@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Cookie, Depends, Response, status
 
 from app.api.route_logging import LoggedRoute
 from app.core.config import settings
@@ -18,10 +18,31 @@ from app.schemas.auth import (
     UserResponse,
     VerifyLoginRequest,
 )
-from app.services.auth_service import AuthService
+from app.services.auth_service import (
+    DEVICE_COOKIE_NAME,
+    DEVICE_COOKIE_PATH,
+    ISSUED_DEVICE_TOKEN,
+    AuthService,
+)
 from app.services.deps import get_auth_service, get_current_user
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"], route_class=LoggedRoute)
+
+
+def _apply_device_cookie(result: dict, response: Response) -> dict:
+    """Moves an issued device token into an HttpOnly cookie: it never appears in the JSON body."""
+    token = result.pop(ISSUED_DEVICE_TOKEN, None)
+    if token:
+        response.set_cookie(
+            DEVICE_COOKIE_NAME,
+            token,
+            max_age=settings.auth_device_trust_days * 24 * 3600,
+            path=DEVICE_COOKIE_PATH,
+            secure=settings.auth_device_cookie_secure,
+            httponly=True,
+            samesite="strict",
+        )
+    return result
 
 
 @router.post("/register", response_model=UserResponse)
@@ -36,9 +57,18 @@ def register(payload: RegisterRequest, auth: AuthService = Depends(get_auth_serv
     response_model_exclude_none=True,
     responses={401: {"description": "Invalid credentials"}, 423: {"description": "Account locked"}},
 )
-def login(payload: LoginRequest, auth: AuthService = Depends(get_auth_service)):
-    """Step 1. With 2FA enabled returns `otp_required` and e-mails a one-time code."""
-    return auth.login_user(payload)
+def login(
+    payload: LoginRequest,
+    response: Response,
+    device: str | None = Cookie(default=None, alias=DEVICE_COOKIE_NAME, include_in_schema=False),
+    auth: AuthService = Depends(get_auth_service),
+):
+    """Step 1. With 2FA enabled returns `otp_required` and e-mails a one-time code.
+
+    The `studymate_device` cookie (set after a full sign-in) marks a trusted device: its failed
+    attempts are counted separately, and a lock caused from unknown devices does not apply to it.
+    """
+    return _apply_device_cookie(auth.login_user(payload, device_token=device), response)
 
 
 @router.post(
@@ -47,9 +77,17 @@ def login(payload: LoginRequest, auth: AuthService = Depends(get_auth_service)):
     response_model_exclude_none=True,
     responses={401: {"description": "Invalid or expired code"}, 423: {"description": "Account locked"}},
 )
-def verify_login(payload: VerifyLoginRequest, auth: AuthService = Depends(get_auth_service)):
-    """Step 2. Exchanges the e-mailed code for tokens (or a planned password change ticket)."""
-    return auth.verify_login_code(payload.challengeId, payload.code)
+def verify_login(
+    payload: VerifyLoginRequest,
+    response: Response,
+    device: str | None = Cookie(default=None, alias=DEVICE_COOKIE_NAME, include_in_schema=False),
+    auth: AuthService = Depends(get_auth_service),
+):
+    """Step 2. Exchanges the e-mailed code for tokens (or a planned password change ticket).
+
+    On success sets the HttpOnly `studymate_device` cookie that makes this device trusted.
+    """
+    return _apply_device_cookie(auth.verify_login_code(payload.challengeId, payload.code, device_token=device), response)
 
 
 @router.post("/password/expired", response_model=StatusResponse)
@@ -86,6 +124,7 @@ def policy():
         otpTtlSeconds=settings.auth_otp_ttl_seconds,
         recoveryTtlSeconds=settings.auth_recovery_ttl_seconds,
         passwordMaxAgeDays=settings.auth_password_max_age_days,
+        deviceTrustDays=settings.auth_device_trust_days,
     )
 
 

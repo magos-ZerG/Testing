@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import os
+import re
+import secrets
 import time
 import uuid
 
 from behave import given, then, when
 
-from support.api import StudyMateApi
+from support.api import DEVICE_COOKIE, StudyMateApi
 from support.model import new_technical_user
 from support.secrets_provider import generate_password
 
@@ -23,7 +25,9 @@ POLICY_FIELDS = {
     "попыток ввода кода": "otpMaxAttempts",
     "срок действия кода, секунд": "otpTtlSeconds",
     "срок действия пароля, дней": "passwordMaxAgeDays",
+    "срок доверия устройства, дней": "deviceTrustDays",
 }
+NEW_DEVICE = None  # a request without a device cookie comes from an unknown device
 FLAG_VALUES = {"включена": True, "выключена": False}
 
 
@@ -60,7 +64,9 @@ def wrong_code(real_code: str) -> str:
 
 def password_login(context, password: str):
     snapshot_mail(context, SUBJECT_LOGIN, SUBJECT_LOCKED)
-    response = context.api.post("/api/v1/auth/login", {"email": context.tech.email, "password": password})
+    response = context.api.post(
+        "/api/v1/auth/login", {"email": context.tech.email, "password": password}, device=context.device
+    )
     context.response = response
     context.login_step = response.json() if response.status_code == 200 else None
     context.challenge_id = (context.login_step or {}).get("challengeId")
@@ -69,9 +75,48 @@ def password_login(context, password: str):
 
 def verify_code(context, code: str):
     assert getattr(context, "challenge_id", None), "No login challenge was issued"
-    response = context.api.post("/api/v1/auth/login/verify", {"challengeId": context.challenge_id, "code": code})
+    response = context.api.post(
+        "/api/v1/auth/login/verify", {"challengeId": context.challenge_id, "code": code}, device=context.device
+    )
     context.response = response
+    context.issued_device = issued_device_cookie(response)
+    if context.issued_device:
+        context.redact.add(context.issued_device)
     return response
+
+
+def issued_device_cookie(response) -> str | None:
+    match = re.search(rf"{DEVICE_COOKIE}=([^;\s]+)", response.headers.get("set-cookie", ""))
+    return match.group(1) if match else None
+
+
+def on_device(context, device: str | None, action):
+    """Runs a step action as a request from the given device cookie (None = unknown device)."""
+    previous, context.device = context.device, device
+    try:
+        return action()
+    finally:
+        context.device = previous
+
+
+def known_device(context, name: str) -> str:
+    assert name in context.devices, f"Device '{name}' has not signed in in this scenario"
+    return context.devices[name]
+
+
+def sign_in_on_device(context, name: str) -> dict:
+    """Full sign-in from a named device; remembers the cookie the server issued to it."""
+    body = on_device(context, context.devices.get(name), lambda: full_login(context))
+    assert body["status"] == "authenticated", body
+    assert context.issued_device, "No device cookie issued after a full sign-in"
+    context.devices[name] = context.issued_device
+    return body
+
+
+def wrong_passwords(context, times: int, device: str | None) -> None:
+    marks_before = context.mail.ids(context.tech.email)
+    on_device(context, device, lambda: repeat(context, times, lambda: password_login(context, generate_password())))
+    context.mail_marks[SUBJECT_LOCKED] = marks_before
 
 
 def full_login(context):
@@ -198,9 +243,7 @@ def step_wrong_code_n(context, times):
 @when("технический пользователь {times:d} раза вводит неверный пароль")
 @when("технический пользователь {times:d} раз вводит неверный пароль")
 def step_wrong_password_n(context, times):
-    marks_before = context.mail.ids(context.tech.email)
-    repeat(context, times, lambda: password_login(context, generate_password()))
-    context.mail_marks[SUBJECT_LOCKED] = marks_before
+    wrong_passwords(context, times, NEW_DEVICE)
 
 
 @when("технический пользователь входит в систему с паролем и кодом из письма")
@@ -465,3 +508,109 @@ def step_same_response(context):
 @then("на несуществующий адрес письмо не отправлено")
 def step_ghost_no_mail(context):
     context.mail.assert_nothing_new(context.ghost_email, set())
+
+
+
+# ----------------------------------------------------------------------------- доверенные устройства
+@given('технический пользователь уже входил с устройства "{name}"')
+def step_signed_in_on_device(context, name):
+    sign_in_on_device(context, name)
+
+
+@given('у технического пользователя есть активная сессия на устройстве "{name}"')
+def step_session_on_device(context, name):
+    body = sign_in_on_device(context, name)
+    store_tokens(context, body)
+    context.tech.session_access_token = body["accessToken"]
+    context.tech.session_refresh_token = body["refreshToken"]
+
+
+@given('другой технический пользователь уже входил с устройства "{name}"')
+def step_other_user_device(context, name):
+    owner = context.tech
+    step_technical_user(context)  # creates and registers the second user, sets it as context.tech
+    context.extra_users.append(context.tech)  # deleted in after_scenario like the main user
+    try:
+        sign_in_on_device(context, name)
+    finally:
+        context.tech = owner
+
+
+@when('технический пользователь входит в систему с паролем и кодом из письма с устройства "{name}"')
+def step_full_login_on_device(context, name):
+    on_device(context, context.devices.get(name), lambda: full_login(context))
+    if context.issued_device:
+        context.devices[name] = context.issued_device
+
+
+@when("технический пользователь входит в систему с паролем и кодом из письма с нового устройства")
+def step_full_login_new_device(context):
+    on_device(context, NEW_DEVICE, lambda: full_login(context))
+
+
+@when("злоумышленник {times:d} раз вводит неверный пароль технического пользователя с нового устройства")
+@when("злоумышленник {times:d} раза вводит неверный пароль технического пользователя с нового устройства")
+def step_attacker_new_device(context, times):
+    wrong_passwords(context, times, NEW_DEVICE)
+
+
+@when("злоумышленник {times:d} раз вводит неверный пароль технического пользователя с поддельной cookie устройства")
+def step_attacker_forged_cookie(context, times):
+    forged = secrets.token_urlsafe(32)
+    context.redact.add(forged)
+    wrong_passwords(context, times, forged)
+
+
+@when('злоумышленник {times:d} раз вводит неверный пароль технического пользователя с устройства "{name}"')
+def step_attacker_named_device(context, times, name):
+    wrong_passwords(context, times, known_device(context, name))
+
+
+@when('технический пользователь {times:d} раз вводит неверный пароль с устройства "{name}"')
+@when('технический пользователь {times:d} раза вводит неверный пароль с устройства "{name}"')
+def step_owner_wrong_on_device(context, times, name):
+    wrong_passwords(context, times, known_device(context, name))
+
+
+@when("злоумышленник вводит верный пароль технического пользователя с нового устройства")
+def step_attacker_right_password(context):
+    on_device(context, NEW_DEVICE, lambda: password_login(context, context.tech.password))
+
+
+@then("сервер выдал cookie доверенного устройства с флагами HttpOnly, Secure и SameSite=Strict")
+def step_device_cookie_flags(context):
+    header = context.response.headers.get("set-cookie", "")
+    assert context.issued_device, f"No {DEVICE_COOKIE} cookie in the response"
+    attributes = {part.strip().split("=", 1)[0].lower(): part.strip() for part in header.split(";")[1:]}
+    assert "httponly" in attributes and "secure" in attributes, context.redact(header)
+    assert attributes.get("samesite", "").lower() == "samesite=strict", context.redact(header)
+    assert attributes.get("path") == "Path=/api/v1/auth", context.redact(header)
+    expected_age = context.policy["deviceTrustDays"] * 24 * 3600
+    assert attributes.get("max-age") == f"Max-Age={expected_age}", context.redact(header)
+    assert len(context.issued_device) >= 40, "Device token is too short to be unguessable"
+
+
+@then("cookie устройства не попала в тело ответа")
+def step_device_cookie_not_in_body(context):
+    assert context.issued_device not in context.response.text, "Device token leaked into the JSON body"
+
+
+@then("у технического пользователя {count:d} доверенное устройство")
+@then("у технического пользователя {count:d} доверенных устройств")
+@then("у технического пользователя {count:d} доверенных устройства")
+def step_trusted_devices(context, count):
+    state = admin_state(context)
+    assert state["trustedDevices"] == count, state
+
+
+@then("запрос профиля по ранее выданному access-токену выполнен успешно")
+def step_session_access_ok(context):
+    me = expect(context, context.api.get("/api/v1/auth/me", token=context.tech.session_access_token), 200)
+    assert me["id"] == context.tech.id, me
+
+
+@then("ранее выданный refresh-токен позволяет продлить сессию")
+def step_session_refresh_ok(context):
+    response = context.api.post("/api/v1/auth/refresh", {"refreshToken": context.tech.session_refresh_token})
+    body = expect(context, response, 200)
+    store_tokens(context, body)

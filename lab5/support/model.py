@@ -36,11 +36,13 @@ class Redactor:
         r'newPassword|currentPassword)"\s*:\s*")[^"]*(")'
     )
     JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
+    DEVICE_COOKIE = re.compile(r"(studymate_device=)[^;\s]+")
 
     def __call__(self, text: str) -> str:
         for value in sorted(self.values, key=len, reverse=True):
             text = text.replace(value, "***")
         text = self.SENSITIVE_FIELDS.sub(r"\1***\2", text)
+        text = self.DEVICE_COOKIE.sub(r"\1***", text)
         return self.JWT.sub("***", text)
 
 

@@ -10,13 +10,13 @@ from fastapi import HTTPException, status
 
 from app.core.security import hash_password
 from app.repositories.errors import RepositoryConflictError
-from app.repositories.protocols import UserRepository
+from app.repositories.protocols import TrustedDeviceRepository, UserRepository
 from app.services.auth_service import normalize_email
 
 logger = logging.getLogger(__name__)
 
 
-def technical_user_view(user) -> dict:
+def technical_user_view(user, trusted_devices: int = 0) -> dict:
     return {
         "id": str(user.id),
         "email": str(user.email),
@@ -25,12 +25,18 @@ def technical_user_view(user) -> dict:
         "failedLoginAttempts": int(user.failed_login_attempts or 0),
         "passwordChangedAt": user.password_changed_at,
         "createdAt": user.created_at,
+        "trustedDevices": trusted_devices,
     }
 
 
 class AdminService:
-    def __init__(self, users: UserRepository):
+    def __init__(self, users: UserRepository, devices: TrustedDeviceRepository | None = None):
         self.users = users
+        self.devices = devices
+
+    def view(self, user) -> dict:
+        count = self.devices.count_active_for_user(user.id, datetime.now(timezone.utc)) if self.devices else 0
+        return technical_user_view(user, count)
 
     def create_technical_user(self, email: str, password: str):
         try:

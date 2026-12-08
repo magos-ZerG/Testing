@@ -5,6 +5,7 @@ val serverBaseUrl = (findProperty("studymate.serverUrl") as String?) ?: "http://
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -35,7 +36,17 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "SERVER_BASE_URL", "\"$serverBaseUrl\"")
+            // LR2: an opt-in E2E APK is installed side-by-side with the user's normal app.
+            // The instrumented test uses the actual StudyMateApplication and Koin graph.
+            val lab2E2e = providers.gradleProperty("lab2E2e").orNull == "true"
+            // Export the headless command bridge only in the opt-in disposable APK.
+            manifestPlaceholders["lab2E2eBridgeEnabled"] = lab2E2e.toString()
+            if (lab2E2e) {
+                applicationIdSuffix = ".lab2e2e"
+            }
+            // LR2 E2E passes -Plab2E2eBaseUrl; LR4 passes -Pstudymate.serverUrl (serverBaseUrl above).
+            val testBaseUrl = providers.gradleProperty("lab2E2eBaseUrl").orNull ?: serverBaseUrl
+            buildConfigField("String", "SERVER_BASE_URL", "\"${testBaseUrl}\"")
         }
         release {
             isMinifyEnabled = false
@@ -75,6 +86,13 @@ dependencies {
     implementation(libs.koin.androidx.compose.navigation)
 
     testImplementation(libs.junit)
+    // Only the debug-only IPC bridge invokes the real app graph; the E2E test
+    // calls that public contract and uses an independent Retrofit HTTP client.
+    implementation(libs.kotlinx.coroutines.core)
+    androidTestImplementation(libs.retrofit)
+    androidTestImplementation(libs.kotlinx.serialization.json)
+    androidTestImplementation(libs.retrofit2.kotlinx.serialization.converter)
+    androidTestImplementation(libs.okhttp)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
