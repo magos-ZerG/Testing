@@ -54,3 +54,5 @@ repos:
         entry: tools/detekt.sh
         language: system
         files: ^mobile-app/.*\.kts?$
+        # One JVM for all files instead of parallel batches (detekt start-up dominates; shared download cache).
+        require_serial: true

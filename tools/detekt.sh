@@ -15,14 +15,22 @@ FMT_SHA=a18a3f680d232ad746ccec3d5a251776ce39131b395c455b92e1bb0a9e8fb6ba
 CACHE="${DETEKT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/studymate-detekt}"
 MAVEN=https://repo1.maven.org/maven2/io/gitlab/arturbosch/detekt
 
-fetch() {  # name sha256
-  local file="$CACHE/$1-$VERSION$3.jar"
+fetch() {  # name sha256 classifier
+  local file="$CACHE/$1-$VERSION$3.jar" tmp
   if [[ ! -f "$file" ]] || ! echo "$2  $file" | sha256sum -c --status; then
     mkdir -p "$CACHE"
-    echo "Downloading $1 $VERSION ..." >&2
-    curl -fsSL -o "$file.part" "$MAVEN/$1/$VERSION/$1-$VERSION$3.jar"
-    echo "$2  $file.part" | sha256sum -c --status || { rm -f "$file.part"; echo "SHA-256 mismatch: $1" >&2; exit 1; }
-    mv "$file.part" "$file"
+    # Several detekt processes may start at once (pre-commit runs hooks in parallel batches):
+    # one downloads under the lock, the others wait and then reuse the verified jar.
+    exec 9>"$CACHE/.lock"
+    flock 9
+    if [[ ! -f "$file" ]] || ! echo "$2  $file" | sha256sum -c --status; then
+      echo "Downloading $1 $VERSION ..." >&2
+      tmp="$(mktemp "$file.XXXXXX.part")"
+      curl -fsSL --retry 3 -o "$tmp" "$MAVEN/$1/$VERSION/$1-$VERSION$3.jar" || { rm -f "$tmp"; exit 1; }
+      echo "$2  $tmp" | sha256sum -c --status || { rm -f "$tmp"; echo "SHA-256 mismatch: $1" >&2; exit 1; }
+      mv -f "$tmp" "$file"
+    fi
+    flock -u 9
   fi
   printf '%s' "$file"
 }
