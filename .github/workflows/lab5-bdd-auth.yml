@@ -1,0 +1,85 @@
+# StudyMate LR5: BDD (behave) E2E — 2FA by e-mail, attempt limit, lockout recovery,
+# planned password change. Runs the same script as `make lab5`.
+#
+# Secrets are NOT stored in the repository. Add them once in
+#   Settings -> Secrets and variables -> Actions -> New repository secret
+#   LAB5_ADMIN_API_TOKEN, LAB5_JWT_SECRET, LAB5_DB_PASSWORD   (>= 32 random characters)
+# GitHub masks them in logs automatically. If a secret is absent (e.g. a PR from a fork),
+# run-lab5.sh generates an ephemeral value for this run only.
+# Inside the stand they are passed as Docker secrets (/run/secrets/*), not env variables.
+name: LR5 BDD auth E2E
+
+on:
+  push:
+    paths: ['lab5/**', 'server/**', 'lab2/Dockerfile.report', '.github/workflows/lab5-bdd-auth.yml']
+  pull_request:
+    paths: ['lab5/**', 'server/**', 'lab2/Dockerfile.report', '.github/workflows/lab5-bdd-auth.yml']
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'behave tags, e.g. @2fa (empty = all features)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  checks: write   # JUnit results as a check run
+
+concurrency:
+  group: lab5-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab5-bdd-auth:
+    runs-on: ubuntu-24.04   # Docker + Compose v2 are preinstalled, no dind needed
+    timeout-minutes: 30
+    # Alternative with HashiCorp Vault (variant 5c) instead of repository secrets:
+    # steps:
+    #   - uses: hashicorp/vault-action@v3
+    #     with:
+    #       url: https://vault.example.com
+    #       method: jwt
+    #       role: studymate-lab5
+    #       secrets: |
+    #         secret/data/studymate/lab5 admin_api_token | LAB5_ADMIN_API_TOKEN ;
+    #         secret/data/studymate/lab5 jwt_secret      | LAB5_JWT_SECRET ;
+    #         secret/data/studymate/lab5 db_password     | LAB5_DB_PASSWORD
+    # (needs `permissions: id-token: write`)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker versions
+        run: |
+          docker version --format 'Docker {{.Server.Version}}'
+          docker compose version
+
+      - name: Run BDD E2E (behave)
+        env:
+          LAB5_ADMIN_API_TOKEN: ${{ secrets.LAB5_ADMIN_API_TOKEN }}
+          LAB5_JWT_SECRET: ${{ secrets.LAB5_JWT_SECRET }}
+          LAB5_DB_PASSWORD: ${{ secrets.LAB5_DB_PASSWORD }}
+          CI_JOB_ID: gh${{ github.run_id }}_${{ github.run_attempt }}
+          BEHAVE_TAGS: ${{ inputs.tags }}
+        run: |
+          if [[ -n "$BEHAVE_TAGS" ]]; then
+            bash lab5/scripts/run-lab5.sh "--tags=$BEHAVE_TAGS"
+          else
+            bash lab5/scripts/run-lab5.sh
+          fi
+
+      - name: Test results (JUnit)
+        if: ${{ !cancelled() }}
+        uses: dorny/test-reporter@v2
+        continue-on-error: true   # a fork PR has no checks:write
+        with:
+          name: LR5 behave scenarios
+          path: lab5/reports/junit/*.xml
+          reporter: java-junit
+
+      - name: Upload reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab5-reports
+          path: lab5/reports/
+          retention-days: 30

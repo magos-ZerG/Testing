@@ -13,7 +13,7 @@ export LAB5_UID="${LAB5_UID:-$(id -u)}" LAB5_GID="${LAB5_GID:-$(id -g)}"
 compose() { docker compose -f "$LAB5/docker-compose.e2e.yml" "$@"; }
 
 # ------------------------------------------------------------------ secrets
-# Priority: environment (GitLab CI masked variables) -> OS keyring -> ephemeral.
+# Priority: environment (GitHub Actions secrets / GitLab CI masked variables) -> OS keyring -> ephemeral.
 # Values are only exported to this process tree; they are never printed or written to disk.
 resolve_secret() {
   local name="$1" var value source
@@ -28,6 +28,8 @@ resolve_secret() {
     source='ephemeral (generated for this run only)'
   fi
   export "${var?}"
+  # GitHub masks repository secrets itself; values from the keyring or generated here are masked explicitly.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "::add-mask::${!var}"; fi
   printf '  %-16s <- %s\n' "$name" "$source"
 }
 
