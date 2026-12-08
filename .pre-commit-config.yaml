@@ -5,7 +5,7 @@
 # Setup: `make lab7-setup` (creates .venv with server/requirements-dev.txt and installs the hook).
 default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
-exclude: ^(.*/reports/|mobile-app/(.*/)?(build|\.gradle|\.kotlin)/)
+exclude: ^(\.idea/|.*/reports/|mobile-app/(.*/)?(build|\.gradle|\.kotlin)/)
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

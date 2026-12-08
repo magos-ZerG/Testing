@@ -25,3 +25,6 @@ lab7/reports/*
 
 # GitHub Actions cached Gradle home (bind-mounted into Docker)
 .ci-cache/
+
+# IDE (IntelliJ / Android Studio) project files
+.idea/
