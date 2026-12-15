@@ -1,4 +1,4 @@
-name: studymate-ci (lab_07 static analysis + lab_02 + lab_05 BDD)
+name: studymate-ci (lab_07 static analysis + lab_02 + lab_05 BDD + lab_08 Telegram mock)
 
 on:
   push:
@@ -404,6 +404,46 @@ jobs:
             lab5/reports/behave.log
             lab5/reports/api.log
             lab5/reports/traces/
+          if-no-files-found: warn
+          retention-days: 30
+
+  lab8-e2e-mock:
+    # LR8: E2E of the Telegram Bot API integration against the Telegram mock server
+    # (contract tests, main scenario, failures 429/5xx/403). Mode = configuration only:
+    # lab8/config/telegram.mock.env (TELEGRAM_API_BASE_URL=http://telegram-mock:8000, fake token).
+    # The real Telegram run is a separate workflow: .github/workflows/lab8-telegram-real.yml.
+    name: "LR8 E2E Telegram integration / mock server"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [integration]
+    permissions:
+      contents: read
+      checks: write   # JUnit results as a check run
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run E2E with the Telegram mock
+        env:
+          CI_JOB_ID: gh${{ github.run_id }}_${{ github.run_attempt }}
+        run: bash lab8/scripts/run-lab8.sh e2e mock
+
+      - name: Publish LR8 E2E results as a check
+        if: ${{ !cancelled() }}
+        uses: dorny/test-reporter@v2
+        continue-on-error: true   # a fork PR has no checks:write
+        with:
+          name: LR8 E2E (Telegram mock)
+          path: lab8/reports/e2e-mock.xml
+          reporter: java-junit
+
+      # run-lab8.sh has already checked that the bot token is not in these files.
+      - name: Upload LR8 reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab8-e2e-mock-${{ github.run_id }}-${{ github.run_attempt }}
+          path: lab8/reports/
           if-no-files-found: warn
           retention-days: 30
   prepare-pages:

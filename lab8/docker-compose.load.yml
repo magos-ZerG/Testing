@@ -1,0 +1,111 @@
+# LR8: LR4 fixed-load (soak) test with the Telegram MOCK in the test loop.
+# A fresh project per run (lab8load_<testid>), metrics go to the LR6 monitoring stack (lab6_monitoring).
+# Cores: API 0-1 | PostgreSQL 2-3 | k6 4-7 | monitoring 8-11 | telegram-worker 12-13 | telegram-mock 14-15
+x-labels: &labels
+  lab4.testid: ${LAB4_TESTID:?LAB4_TESTID is required}
+  lab6.variant: telegram-mock
+
+x-app-env: &app-env
+  DATABASE_BACKEND: postgresql
+  DATABASE_URL: postgresql+psycopg://lab8:${LAB8_DB_PASSWORD:?}@postgres:5432/studymate_lab8
+  JWT_SECRET: ${LAB8_JWT_SECRET:?}
+  FILE_STORAGE_DIR: /tmp/lab8-files
+  LOG_FILE_PATH: /tmp/lab8-app.log
+  LOG_LEVEL: WARNING
+  AUTH_TWO_FACTOR_ENABLED: "false"
+  AUTH_MAX_FAILED_LOGIN_ATTEMPTS: "0"
+  AUTH_PASSWORD_MAX_AGE_DAYS: "0"
+  TELEGRAM_ENABLED: "true"
+  TELEGRAM_API_BASE_URL: http://telegram-mock:8000
+  TELEGRAM_BOT_TOKEN: ${LAB8_MOCK_BOT_TOKEN:?}
+  TELEGRAM_POLL_TIMEOUT_SECONDS: "5"
+  TELEGRAM_REMINDER_INTERVAL_SECONDS: "2"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_DB: studymate_lab8, POSTGRES_USER: lab8, POSTGRES_PASSWORD: "${LAB8_DB_PASSWORD}"}
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    labels: {<<: *labels, lab4.component: postgres}
+    cpuset: "2-3"
+    mem_limit: 1g
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U lab8 -d studymate_lab8"], interval: 2s, timeout: 3s, retries: 30}
+
+  telegram-mock:
+    image: studymate-lab8-telegram-mock:latest
+    build: {context: ./mock}
+    environment:
+      MOCK_BOT_TOKEN: ${LAB8_MOCK_BOT_TOKEN}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-80}  # typical round trip to api.telegram.org
+    labels: {<<: *labels, lab4.component: telegram-mock, lab6.scrape: "true"}
+    cpuset: "14-15"
+    networks: [default, monitoring]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: studymate-lab8-api:latest
+    build: {context: ../server}
+    entrypoint: ["python", "-c", "from app.db.migrations import run_migrations; run_migrations()"]
+    environment: {<<: *app-env, METRICS_ENABLED: "false"}
+    depends_on: {postgres: {condition: service_healthy}}
+
+  api:
+    image: studymate-lab8-api:latest
+    environment: {<<: *app-env, RUN_MIGRATIONS_ON_STARTUP: "false", UVICORN_WORKERS: "2"}
+    tmpfs: ["/tmp:rw,size=512m"]
+    labels: {<<: *labels, lab4.component: api, lab6.scrape: "true"}
+    cpuset: "0-1"
+    mem_limit: 1g
+    networks: [default, monitoring]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      telegram-mock: {condition: service_healthy}
+    healthcheck: {test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"], interval: 2s, timeout: 3s, retries: 60}
+
+  telegram-worker:
+    image: studymate-lab8-api:latest
+    entrypoint: ["python", "-m", "app.workers.telegram_worker"]
+    environment: *app-env
+    tmpfs: ["/tmp:rw,size=64m"]
+    labels: {<<: *labels, lab4.component: telegram-worker}
+    cpuset: "12-13"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      telegram-mock: {condition: service_healthy}
+
+  k6:
+    image: grafana/k6:1.3.0
+    profiles: [k6]
+    user: "${LAB4_UID:-1000}:${LAB4_GID:-1000}"
+    working_dir: /lab8
+    volumes: ["./k6:/lab8/k6:ro,z", "./reports:/lab8/reports:z"]
+    labels: {<<: *labels, lab4.component: k6}
+    environment:
+      BASE_URL: http://api:8000
+      MOCK_URL: http://telegram-mock:8000
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM: "true"
+      K6_PROMETHEUS_RW_PUSH_INTERVAL: 2s
+      K6_SYSTEM_TAGS: status,method,name,scenario,expected_response,check
+      K6_NO_USAGE_REPORT: "true"
+      LAB4_TESTID: ${LAB4_TESTID}
+      VUS: ${VUS:-50}
+      DURATION: ${DURATION:-3m}
+    command: ["run", "--quiet", "-o", "experimental-prometheus-rw", "--tag", "testid=${LAB4_TESTID}",
+              "--summary-trend-stats=avg,min,med,max,p(50),p(75),p(90),p(95),p(99)", "k6/telegram-soak.js"]
+    cpuset: "4-7"
+    networks: [default, monitoring]
+    depends_on: {api: {condition: service_healthy}}
+
+volumes:
+  pgdata: {}
+
+networks:
+  monitoring:
+    name: lab6_monitoring
+    external: true

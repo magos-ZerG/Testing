@@ -45,6 +45,22 @@ class Settings(BaseSettings):
     otel_bsp_max_queue_size: int = 4096
     metrics_enabled: bool = True
 
+    # --- LR8: Telegram Bot API integration ------------------------------------------
+    # The external dependency is chosen by configuration only:
+    #   real service: TELEGRAM_API_BASE_URL=https://api.telegram.org
+    #   mock server:  TELEGRAM_API_BASE_URL=http://telegram-mock:8000
+    # TELEGRAM_BOT_TOKEN is a secret: env variable or /run/secrets/telegram_bot_token.
+    telegram_enabled: bool = False
+    telegram_api_base_url: str = "https://api.telegram.org"
+    telegram_bot_token: str = ""
+    telegram_request_timeout_seconds: float = 10.0
+    telegram_poll_timeout_seconds: int = 25
+    telegram_max_retries: int = 3
+    telegram_retry_after_cap_seconds: int = 30
+    telegram_link_code_ttl_seconds: int = 600
+    telegram_reminder_window_minutes: int = 24 * 60
+    telegram_reminder_interval_seconds: int = 60
+
     # --- LR5: authentication policy -------------------------------------------------
     # Secure by default. Legacy stands (LR2 E2E, LR4 load test, mobile client) opt out
     # explicitly through environment variables.
@@ -141,6 +157,14 @@ class Settings(BaseSettings):
     def validate_sample_ratio(cls, value: float) -> float:
         if not 0.0 <= value <= 1.0:
             raise ValueError("OTEL_SAMPLE_RATIO must be within [0, 1]")
+        return value
+
+    @field_validator("telegram_api_base_url")
+    @classmethod
+    def validate_telegram_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("TELEGRAM_API_BASE_URL must be an http(s) URL")
         return value
 
     @field_validator("admin_api_token")

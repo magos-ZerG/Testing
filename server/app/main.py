@@ -10,6 +10,7 @@ from .api.routes.admin import router as admin_router
 from .api.routes.attachments import router as attachments_router
 from .api.routes.auth import router as auth_router
 from .api.routes.sync import router as sync_router
+from .api.routes.telegram import router as telegram_router
 from .core.config import settings
 from .core.logging import bind_request_context, configure_logging, reset_request_context
 from .core.telemetry import setup_tracing
@@ -124,6 +125,7 @@ app.include_router(auth_router)
 app.include_router(sync_router)
 app.include_router(attachments_router)
 app.include_router(admin_router)
+app.include_router(telegram_router)
 
 
 setup_tracing(app)

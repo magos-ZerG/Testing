@@ -13,7 +13,8 @@ export LAB2_GRADLE_CACHE_VOLUME
         lab4-ramp-app lab4-stress-app lab4-soak-app \
         lab5 lab5-2fa lab5-lockout lab5-recovery lab5-rotation lab5-otp-ttl lab5-devices lab5-demo-up lab5-demo-down lab5-secrets-init \
         lab6-up lab6-down lab6-run lab6-ramp lab6-stress lab6-soak lab6-all lab6-compare lab6-dashboard lab6-report-open lab6-import-bdd-traces \
-        lab7-setup lab7-check lab7-lint lab7-format lab7-types lab7-complexity lab7-kotlin lab7-kotlin-fix lab7-report lab7-demo lab5-secrets-status lab5-report-open
+        lab7-setup lab7-check lab7-lint lab7-format lab7-types lab7-complexity lab7-kotlin lab7-kotlin-fix lab7-report lab7-demo \
+        lab8-e2e lab8-e2e-real lab8-demo-mock lab8-demo-real lab8-demo-down lab8-chat-id lab8-load lab5-secrets-status lab5-report-open
 
 help:
 	@printf '%s\n' \
@@ -67,6 +68,13 @@ help:
 	  '  make lab7-kotlin      - detekt + ktlint for mobile-app (Kotlin); lab7-kotlin-fix applies ktlint fixes' \
 	  '  make lab7-report      - metrics reports to lab7/reports (CC, Halstead, MI, mypy, Code Quality)' \
 	  '  make lab7-demo        - show that a failing commit is rejected and --no-verify bypasses it' \
+	  '' \
+	  'StudyMate Lab 8 (Telegram Bot API integration + mock server):' \
+	  '  make lab8-e2e          - E2E with the Telegram mock (contract, scenario, failures)' \
+	  '  make lab8-e2e-real     - the same against the real Telegram (lab8/config/telegram.real.env)' \
+	  '  make lab8-demo-mock / lab8-demo-real / lab8-demo-down - demo stand (Swagger :8000, mock UI :8081)' \
+	  '  make lab8-chat-id      - print your chat_id with the real bot (for telegram.real.env)' \
+	  '  make lab8-load         - LR4 fixed-load test with the mock in the loop (VUS, DURATION, MOCK_LATENCY_MS)' \
 	  '' \
 	  'Files created by tests always belong to you, even under sudo.' \
 	  '  make fix-perms      - give back files left root-owned by older runs (no sudo needed)'
@@ -272,3 +280,27 @@ lab7-report:
 
 lab7-demo:
 	@bash lab7/scripts/precommit-demo.sh
+
+# ---------------------------------------------------------------- Lab 8
+LAB8_SCRIPT := lab8/scripts/run-lab8.sh
+
+lab8-e2e:
+	@bash "$(LAB8_SCRIPT)" e2e mock
+
+lab8-e2e-real:
+	@bash "$(LAB8_SCRIPT)" e2e real
+
+lab8-demo-mock:
+	@bash "$(LAB8_SCRIPT)" demo mock up
+
+lab8-demo-real:
+	@bash "$(LAB8_SCRIPT)" demo real up
+
+lab8-demo-down:
+	@bash "$(LAB8_SCRIPT)" demo mock down
+
+lab8-chat-id:
+	@bash "$(LAB8_SCRIPT)" chat-id
+
+lab8-load:
+	@bash "$(LAB8_SCRIPT)" load

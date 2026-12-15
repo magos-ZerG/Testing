@@ -58,10 +58,33 @@ class RequestContextFilter(logging.Filter):
 _REQUEST_CONTEXT_FILTER = RequestContextFilter()
 
 
+class SecretRedactingFilter(logging.Filter):
+    """LR8: no log record may contain a secret, whatever library produced it.
+
+    The Telegram bot token is part of every Bot API URL (/bot<token>/method), and HTTP libraries
+    log URLs. The record is rendered once and the secret replaced with ***.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        secrets_to_hide = [s for s in (settings.telegram_bot_token,) if s]
+        if not secrets_to_hide:
+            return True
+        message = record.getMessage()
+        if any(secret in message for secret in secrets_to_hide):
+            for secret in secrets_to_hide:
+                message = message.replace(secret, "***")
+            record.msg, record.args = message, None
+        return True
+
+
+_SECRET_FILTER = SecretRedactingFilter()
+
+
 def _build_handler(handler: logging.Handler, level: int, formatter: logging.Formatter) -> logging.Handler:
     handler.setLevel(level)
     handler.setFormatter(formatter)
     handler.addFilter(_REQUEST_CONTEXT_FILTER)
+    handler.addFilter(_SECRET_FILTER)
     return handler
 
 
@@ -124,7 +147,19 @@ def configure_logging() -> None:
     # Third-party loggers stay quiet even in the extended profile: SQLAlchemy's own engine
     # logger would print bound parameters (password hashes, token hashes), urllib3 would log
     # every OTLP export request. Extended SQL logging is done by app.db.session without params.
-    for noisy in ("sqlalchemy", "urllib3", "opentelemetry", "passlib", "asyncio", "multipart", "python_multipart"):
+    # httpx/httpcore log every request URL at INFO — for Telegram the URL contains the bot token.
+    noisy_loggers = (
+        "sqlalchemy",
+        "urllib3",
+        "httpx",
+        "httpcore",
+        "opentelemetry",
+        "passlib",
+        "asyncio",
+        "multipart",
+        "python_multipart",
+    )
+    for noisy in noisy_loggers:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     for logger_name in ("uvicorn", "uvicorn.access", "uvicorn.error", "fastapi"):

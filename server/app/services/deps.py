@@ -27,6 +27,7 @@ from app.repositories.protocols import (
 )
 from app.repositories.sql.attachment_repository import SqlAttachmentRepository
 from app.repositories.sql.sync_repository import SqlSyncRepository
+from app.repositories.sql.telegram_repository import SqlTelegramRepository
 from app.repositories.sql.user_repository import (
     SqlAuthChallengeRepository,
     SqlRefreshTokenRepository,
@@ -38,6 +39,7 @@ from app.services.attachment_service import AttachmentService
 from app.services.auth_service import AuthService
 from app.services.mail_service import Mailer, get_mailer
 from app.services.sync_service import SyncService
+from app.services.telegram_service import TelegramService, get_telegram_client
 
 bearer_scheme = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
@@ -87,6 +89,10 @@ def get_auth_service(
     devices: TrustedDeviceRepository = Depends(get_trusted_device_repository),
 ) -> AuthService:
     return AuthService(users, refresh_tokens, challenges, mailer, devices)
+
+
+def get_telegram_service(db: Any = Depends(get_db)) -> TelegramService:
+    return TelegramService(SqlTelegramRepository(db), get_telegram_client())
 
 
 def get_admin_service(

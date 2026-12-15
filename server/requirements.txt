@@ -20,3 +20,6 @@ opentelemetry-exporter-otlp-proto-http==1.45.3
 opentelemetry-instrumentation-fastapi==0.66b3
 opentelemetry-instrumentation-sqlalchemy==0.66b3
 prometheus-client==0.26.0
+
+# LR8: Telegram Bot API client
+httpx==0.29.0

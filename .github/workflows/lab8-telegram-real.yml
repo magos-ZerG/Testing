@@ -1,0 +1,72 @@
+name: studymate-lab8 E2E with the real Telegram Bot API
+
+# LR8: the same E2E suite as lab8-e2e-mock, but against https://api.telegram.org
+# (config lab8/config/telegram.real.env.example + secrets). Messages from the bot arrive in your Telegram chat.
+# Runs manually (Actions -> this workflow -> Run workflow) or on a schedule.
+# Settings -> Secrets and variables -> Actions -> Repository secrets:
+#   TELEGRAM_BOT_TOKEN     - token from @BotFather (GitHub masks it in logs)
+#   TELEGRAM_TEST_CHAT_ID  - your chat_id with the bot (make lab8-chat-id)
+# Without these secrets the job is reported as skipped, not failed.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  # Telegram allows only one getUpdates consumer per bot: never run two stands at once.
+  group: lab8-telegram-real
+  cancel-in-progress: false
+
+jobs:
+  lab8-e2e-real:
+    name: "LR8 E2E Telegram integration / real Telegram Bot API"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: write
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_TEST_CHAT_ID: ${{ secrets.TELEGRAM_TEST_CHAT_ID }}
+    steps:
+      - name: Check that the bot is configured
+        id: cfg
+        run: |
+          if [[ -n "$TELEGRAM_BOT_TOKEN" && -n "$TELEGRAM_TEST_CHAT_ID" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo '### LR8 real Telegram: skipped - secrets TELEGRAM_BOT_TOKEN / TELEGRAM_TEST_CHAT_ID are not set' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Checkout
+        if: ${{ steps.cfg.outputs.configured == 'true' }}
+        uses: actions/checkout@v4
+
+      - name: Run E2E with the real Telegram
+        if: ${{ steps.cfg.outputs.configured == 'true' }}
+        env:
+          CI_JOB_ID: gh${{ github.run_id }}_${{ github.run_attempt }}
+        run: bash lab8/scripts/run-lab8.sh e2e real
+
+      - name: Publish LR8 E2E results as a check
+        if: ${{ !cancelled() && steps.cfg.outputs.configured == 'true' }}
+        uses: dorny/test-reporter@v2
+        continue-on-error: true
+        with:
+          name: LR8 E2E (real Telegram)
+          path: lab8/reports/e2e-real.xml
+          reporter: java-junit
+
+      # run-lab8.sh has already checked that the bot token is not in these files.
+      - name: Upload LR8 reports
+        if: ${{ always() && steps.cfg.outputs.configured == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab8-e2e-real-${{ github.run_id }}-${{ github.run_attempt }}
+          path: lab8/reports/
+          if-no-files-found: warn
+          retention-days: 30

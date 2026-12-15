@@ -108,3 +108,7 @@ class TechnicalUserResponse(BaseModel):
     passwordChangedAt: datetime
     createdAt: datetime
     trustedDevices: int = 0
+
+
+class TelegramBindRequest(BaseModel):
+    chatId: int

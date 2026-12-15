@@ -1,7 +1,7 @@
 from alembic import context
 from app.core.config import settings
 from app.db.session import Base
-from app.models import study, user  # noqa: F401
+from app.models import study, telegram, user  # noqa: F401
 from sqlalchemy import engine_from_config, pool
 
 config = context.config

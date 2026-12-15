@@ -1,0 +1,107 @@
+# LR8: StudyMate + Telegram integration stand (E2E tests and demo).
+# The external dependency is selected by configuration only (run-lab8.sh exports it from
+# config/telegram.<mode>.env): TELEGRAM_API_BASE_URL -> mock server or https://api.telegram.org.
+# The bot token and other secrets are delivered as Docker secrets (/run/secrets/*).
+secrets:
+  database_url: {environment: LAB8_DATABASE_URL}
+  db_password: {environment: LAB8_DB_PASSWORD}
+  jwt_secret: {environment: LAB8_JWT_SECRET}
+  admin_api_token: {environment: LAB8_ADMIN_API_TOKEN}
+  telegram_bot_token: {environment: LAB8_TELEGRAM_BOT_TOKEN}
+
+x-app-env: &app-env
+  DATABASE_BACKEND: postgresql
+  FILE_STORAGE_DIR: /tmp/lab8-files
+  LOG_FILE_PATH: /tmp/lab8-app.log
+  LOG_LEVEL: INFO
+  # LR5 hardening off: the scenario under test is the Telegram integration.
+  AUTH_TWO_FACTOR_ENABLED: "false"
+  AUTH_MAX_FAILED_LOGIN_ATTEMPTS: "0"
+  AUTH_PASSWORD_MAX_AGE_DAYS: "0"
+  TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-true}
+  TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:?select config/telegram.<mode>.env}
+  TELEGRAM_POLL_TIMEOUT_SECONDS: ${TELEGRAM_POLL_TIMEOUT_SECONDS:-25}
+  TELEGRAM_REMINDER_INTERVAL_SECONDS: ${TELEGRAM_REMINDER_INTERVAL_SECONDS:-5}
+  TELEGRAM_REMINDER_WINDOW_MINUTES: ${TELEGRAM_REMINDER_WINDOW_MINUTES:-1440}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: studymate_lab8
+      POSTGRES_USER: lab8
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    tmpfs: ["/var/lib/postgresql/data:rw,size=512m"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab8 -d studymate_lab8"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  telegram-mock:
+    image: studymate-lab8-telegram-mock:latest
+    build: {context: ./mock}
+    profiles: [mock]
+    environment:
+      MOCK_BOT_USERNAME: studymate_mock_bot
+      # Like Telegram, the mock accepts only its own bot token (401 for any other).
+      MOCK_BOT_TOKEN: ${LAB8_TELEGRAM_BOT_TOKEN:-}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+    ports: ["127.0.0.1:${LAB8_MOCK_PORT:-0}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: studymate-lab8-api:latest
+    build: {context: ../server}
+    entrypoint: ["python", "-c", "from app.db.migrations import run_migrations; run_migrations(); print('migrations ok')"]
+    environment: {<<: *app-env, METRICS_ENABLED: "false"}
+    secrets: [database_url, jwt_secret, telegram_bot_token]
+    depends_on: {postgres: {condition: service_healthy}}
+
+  api:
+    image: studymate-lab8-api:latest
+    environment:
+      <<: *app-env
+      RUN_MIGRATIONS_ON_STARTUP: "false"
+      UVICORN_WORKERS: "2"
+    secrets: [database_url, jwt_secret, admin_api_token, telegram_bot_token]
+    tmpfs: ["/tmp:rw,size=256m"]
+    ports: ["127.0.0.1:${LAB8_API_PORT:-0}:8000"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # The only getUpdates consumer of the bot (Telegram allows one) + deadline reminders.
+  telegram-worker:
+    image: studymate-lab8-api:latest
+    entrypoint: ["python", "-m", "app.workers.telegram_worker"]
+    environment: *app-env
+    secrets: [database_url, jwt_secret, telegram_bot_token]
+    tmpfs: ["/tmp:rw,size=64m"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    restart: on-failure
+
+  tests:
+    image: studymate-lab8-tests:latest
+    build: {context: ., dockerfile: tests/Dockerfile}
+    profiles: [tests]
+    environment:
+      LAB8_TELEGRAM_MODE: ${LAB8_TELEGRAM:-mock}
+      LAB8_API_URL: http://api:8000
+      LAB8_MOCK_URL: http://telegram-mock:8000
+      TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL}
+      TELEGRAM_TEST_CHAT_ID: ${TELEGRAM_TEST_CHAT_ID:-}
+      TELEGRAM_REMINDER_INTERVAL_SECONDS: ${TELEGRAM_REMINDER_INTERVAL_SECONDS:-5}
+    secrets: [admin_api_token, telegram_bot_token]
+    user: "${LAB8_UID:-0}:${LAB8_GID:-0}"
+    volumes: ["./reports:/reports:z"]
+    depends_on:
+      api: {condition: service_healthy}

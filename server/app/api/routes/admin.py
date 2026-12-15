@@ -5,9 +5,15 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 
 from app.api.route_logging import LoggedRoute
 from app.core.config import settings
-from app.schemas.auth import PasswordAgeRequest, TechnicalUserCreateRequest, TechnicalUserResponse
+from app.schemas.auth import (
+    PasswordAgeRequest,
+    TechnicalUserCreateRequest,
+    TechnicalUserResponse,
+    TelegramBindRequest,
+)
 from app.services.admin_service import AdminService
-from app.services.deps import get_admin_service
+from app.services.deps import get_admin_service, get_telegram_service
+from app.services.telegram_service import TelegramService
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +48,18 @@ def get_technical_user(user_id: str, admin: AdminService = Depends(get_admin_ser
 @router.post("/{user_id}/password-age", response_model=TechnicalUserResponse)
 def set_password_age(user_id: str, payload: PasswordAgeRequest, admin: AdminService = Depends(get_admin_service)):
     return admin.view(admin.set_password_age(user_id, payload.days))
+
+
+@router.post("/{user_id}/telegram", status_code=status.HTTP_204_NO_CONTENT)
+def bind_telegram_chat(
+    user_id: str,
+    payload: TelegramBindRequest,
+    admin: AdminService = Depends(get_admin_service),
+    tg: TelegramService = Depends(get_telegram_service),
+):
+    """LR8: links a technical user to a known chat without /start (real-service E2E, demo)."""
+    tg.bind_chat(admin.get_technical_user(user_id).id, payload.chatId)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

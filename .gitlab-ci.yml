@@ -172,3 +172,42 @@ lab5-bdd-auth:
     reports:
       junit:
         - lab5/reports/junit/*.xml
+
+# ---------------------------------------------------------------- LR8
+# E2E of the Telegram Bot API integration. Mode = configuration (lab8/config/telegram.<mode>.env).
+.lab8-dind:
+  stage: test
+  image: docker:27-cli
+  services:
+    - name: docker:27-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - apk add --no-cache bash python3 coreutils grep sed
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - lab8/reports/
+    reports:
+      junit: lab8/reports/e2e-*.xml
+
+# Every pipeline: the mock server stands in for Telegram (contract + scenario + failure tests).
+lab8-e2e-mock:
+  extends: .lab8-dind
+  script:
+    - bash lab8/scripts/run-lab8.sh e2e mock
+
+# Real Telegram: run manually or on a schedule, only when the bot is configured in
+# Settings -> CI/CD -> Variables: TELEGRAM_BOT_TOKEN (masked, hidden, protected), TELEGRAM_TEST_CHAT_ID.
+lab8-e2e-real:
+  extends: .lab8-dind
+  rules:
+    - if: '$TELEGRAM_BOT_TOKEN && $TELEGRAM_TEST_CHAT_ID && $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$TELEGRAM_BOT_TOKEN && $TELEGRAM_TEST_CHAT_ID'
+      when: manual
+      allow_failure: true
+  script:
+    - bash lab8/scripts/run-lab8.sh e2e real

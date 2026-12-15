@@ -46,7 +46,7 @@ ignore_missing_imports = true
 
 # LR7: Halstead / maintainability thresholds for tools/complexity_check.py (radon).
 [tool.studymate.complexity]
-paths = ["server", "lab2", "lab4", "lab5", "lab6", "tools"]
+paths = ["server", "lab2", "lab4", "lab5", "lab6", "lab8", "tools"]
 exclude = ["mobile-app", ".venv", "reports"]
 max_cyclomatic = 10
 max_function_halstead_volume = 1000

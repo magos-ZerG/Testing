@@ -1,0 +1,131 @@
+# Contract of the external service (LR8): the subset of the Telegram Bot API used by StudyMate.
+# Source: official documentation https://core.telegram.org/bots/api (Bot API 9.x).
+# Both the real service and the mock (lab8/mock/telegram_mock.py) are validated against these schemas
+# by lab8/tests/test_contract.py.
+openapi: 3.1.0
+info:
+  title: Telegram Bot API (subset used by StudyMate)
+  version: "9"
+servers:
+  - url: https://api.telegram.org
+    description: real service
+  - url: http://telegram-mock:8000
+    description: mock server (LR8)
+paths:
+  /bot{token}/getMe:
+    post:
+      summary: Basic information about the bot (also used as a health check)
+      parameters: [{$ref: "#/components/parameters/Token"}]
+      responses:
+        "200": {content: {application/json: {schema: {$ref: "#/components/schemas/GetMeResponse"}}}}
+        "401": {content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /bot{token}/sendMessage:
+    post:
+      summary: Send a text message; returns the sent Message
+      parameters: [{$ref: "#/components/parameters/Token"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [chat_id, text]
+              properties:
+                chat_id: {oneOf: [{type: integer}, {type: string}]}
+                text: {type: string, minLength: 1, maxLength: 4096}
+                parse_mode: {type: string, enum: [MarkdownV2, HTML, Markdown]}
+                disable_notification: {type: boolean}
+      responses:
+        "200": {content: {application/json: {schema: {$ref: "#/components/schemas/SendMessageResponse"}}}}
+        "400": {description: "e.g. Bad Request: chat not found / message is too long",
+                content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {description: "Forbidden: bot was blocked by the user",
+                content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "429": {description: "Too Many Requests: retry after N (parameters.retry_after)",
+                content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /bot{token}/getUpdates:
+    post:
+      summary: Long polling for incoming updates; updates with id < offset are confirmed
+      parameters: [{$ref: "#/components/parameters/Token"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                offset: {type: integer}
+                limit: {type: integer, minimum: 1, maximum: 100}
+                timeout: {type: integer, minimum: 0}
+                allowed_updates: {type: array, items: {type: string}}
+      responses:
+        "200": {content: {application/json: {schema: {$ref: "#/components/schemas/GetUpdatesResponse"}}}}
+        "409": {description: "Conflict: terminated by other getUpdates request",
+                content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+components:
+  parameters:
+    Token:
+      name: token
+      in: path
+      required: true
+      description: bot token "<bot_id>:<secret>" issued by @BotFather
+      schema: {type: string, pattern: "^[0-9]+:[A-Za-z0-9_-]+$"}
+  schemas:
+    User:
+      type: object
+      required: [id, is_bot, first_name]
+      properties:
+        id: {type: integer}
+        is_bot: {type: boolean}
+        first_name: {type: string}
+        username: {type: [string, "null"]}
+    Chat:
+      type: object
+      required: [id, type]
+      properties:
+        id: {type: integer}
+        type: {type: string, enum: [private, group, supergroup, channel]}
+        username: {type: [string, "null"]}
+        first_name: {type: [string, "null"]}
+    Message:
+      type: object
+      required: [message_id, date, chat]
+      properties:
+        message_id: {type: integer}
+        date: {type: integer}
+        chat: {$ref: "#/components/schemas/Chat"}
+        from: {$ref: "#/components/schemas/User"}
+        text: {type: string}
+    Update:
+      type: object
+      required: [update_id]
+      properties:
+        update_id: {type: integer}
+        message: {$ref: "#/components/schemas/Message"}
+    GetMeResponse:
+      type: object
+      required: [ok, result]
+      properties:
+        ok: {const: true}
+        result: {$ref: "#/components/schemas/User"}
+    SendMessageResponse:
+      type: object
+      required: [ok, result]
+      properties:
+        ok: {const: true}
+        result: {$ref: "#/components/schemas/Message"}
+    GetUpdatesResponse:
+      type: object
+      required: [ok, result]
+      properties:
+        ok: {const: true}
+        result: {type: array, items: {$ref: "#/components/schemas/Update"}}
+    Error:
+      type: object
+      required: [ok, error_code, description]
+      properties:
+        ok: {const: false}
+        error_code: {type: integer}
+        description: {type: string}
+        parameters:
+          type: object
+          properties:
+            retry_after: {type: integer}
