@@ -100,6 +100,13 @@ tasks.withType<Test>().configureEach {
     maxParallelForks = 1
     forkEvery = 0L
     systemProperty("allure.results.directory", allureResultsDir.get().asFile.absolutePath)
+    // Robolectric downloads android-all-instrumented itself (not through Gradle), from Maven Central
+    // by default; CI runners get 429 Too Many Requests there. Use Google's Maven Central mirror instead.
+    systemProperty("robolectric.dependency.repo.id", "google-maven-central-mirror")
+    systemProperty(
+        "robolectric.dependency.repo.url",
+        "https://maven-central.storage-download.googleapis.com/maven2/",
+    )
 
     System.getProperty("lab.random.seed")?.let { seed ->
         systemProperty("lab.random.seed", seed)
