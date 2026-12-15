@@ -199,12 +199,14 @@ jobs:
       # Docker is ephemeral on a GitHub-hosted runner; an external Docker volume
       # alone cannot persist across CI runs. Cache a host directory and bind it
       # directly to the container's GRADLE_USER_HOME.
+      # Own key: the build job's cache has no unit-test deps (Robolectric); this one keeps them.
       - name: Restore Gradle distributions and dependencies
         uses: actions/cache@v4
         with:
           path: .ci-cache/gradle
-          key: gradle-linux-v2-${{ hashFiles('mobile-app/gradle/wrapper/gradle-wrapper.properties', 'mobile-app/**/*.gradle.kts', 'mobile-app/gradle/libs.versions.toml', 'mobile-app/gradle.properties') }}
+          key: gradle-unit-android-v1-${{ hashFiles('mobile-app/gradle/wrapper/gradle-wrapper.properties', 'mobile-app/**/*.gradle.kts', 'mobile-app/gradle/libs.versions.toml', 'mobile-app/gradle.properties') }}
           restore-keys: |
+            gradle-unit-android-v1-
             gradle-linux-v2-
 
       - name: Prepare writable Gradle cache directory
