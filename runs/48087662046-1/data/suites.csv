@@ -1,0 +1,7 @@
+"DESCRIPTION","DURATION IN MS","NAME","PARENT SUITE","START TIME","STATUS","STOP TIME","SUB SUITE","SUITE","TEST CLASS","TEST METHOD"
+"","0","unit-python: skipped","","2026-12-08","skipped","2026-12-08","","StudyMate Lab 2","",""
+"","0","build: skipped","","2026-12-08","skipped","2026-12-08","","StudyMate Lab 2","",""
+"","0","integration: skipped","","2026-12-08","skipped","2026-12-08","","StudyMate Lab 2","",""
+"","0","e2e: skipped","","2026-12-08","skipped","2026-12-08","","StudyMate Lab 2","",""
+"","0","bdd-auth: skipped","","2026-12-08","skipped","2026-12-08","","StudyMate Lab 2","",""
+"","0","unit-android: skipped","","2026-12-08","skipped","2026-12-08","","StudyMate Lab 2","",""

@@ -1,0 +1,1 @@
+WARNING  app.services.auth_service:auth_service.py:111 Registration rejected: email already exists | email=duplicate-c091a4634df64d7da5a85b9dfb2df088@example.com
